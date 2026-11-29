@@ -1,0 +1,122 @@
+/* Vinyl Archive — global styles, ported from the design's <helmet> block.
+   Fonts loaded from Google Fonts; vinyl + grain textures are generated in CSS. */
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=Inter+Tight:wght@600;700;800&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap');
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: #000;
+  color: #F2F2F2;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+a { color: #F2F2F2; }
+a:hover { color: #FFFFFF; }
+
+/* Centered, scale-to-fit stage so the fixed 1194×834 iPad canvas stays faithful. */
+.viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  overflow: hidden;
+}
+.stage {
+  width: 1194px;
+  height: 834px;
+  flex: none;
+  transform-origin: center center;
+}
+
+.btn { appearance: none; -webkit-appearance: none; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; text-align: inherit; }
+.btn:disabled { cursor: default; }
+.btn:focus-visible, .field:focus-visible, .range:focus-visible, .hrange:focus-visible, .seek:focus-visible { outline: 2px solid #0A84FF; outline-offset: 2px; }
+.field:focus { outline: none; }
+.field::placeholder { color: #8E8E93; opacity: 1; }
+.field-line:focus { border-bottom-color: #AEAEB2 !important; }
+.field-box:focus { box-shadow: inset 0 0 0 1px #48484A; }
+.ic { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.icf { fill: currentColor; stroke: none; flex-shrink: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.press { transition: transform .18s cubic-bezier(.34,1.6,.5,1); }
+.press:active { transform: scale(.92); }
+.hov:hover, .hov:active { background: rgba(255,255,255,.045) !important; }
+.face { -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+.noselect { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.shelf-mask { -webkit-mask-image: linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%); mask-image: linear-gradient(90deg,transparent 0,#000 12%,#000 88%,transparent 100%); }
+.scroll-y { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+.scroll-y::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-y::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 4px; }
+.scroll-y::-webkit-scrollbar-track { background: transparent; }
+
+/* Vinyl record grooves — fine concentric rings plus a soft sheen. Scales to any size. */
+.vinyl-tex {
+  background-color: #0b0b0d;
+  background-image:
+    repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.04) 0 0.5px, rgba(0,0,0,0) 0.5px 2.5px),
+    radial-gradient(circle at 42% 36%, rgba(255,255,255,.10), rgba(0,0,0,0) 46%),
+    radial-gradient(circle at 50% 50%, #141416 0 30%, #0b0b0d 70%);
+}
+
+/* Film grain — SVG turbulence noise. */
+.grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+  opacity: .5;
+  mix-blend-mode: overlay;
+  pointer-events: none;
+}
+
+.range { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; margin: 0; cursor: pointer; outline: none; }
+.range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; border: 0; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+.range::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: #FFFFFF; border: 0; }
+.range::-moz-range-track { background: transparent; }
+.hrange { -webkit-appearance: none; appearance: none; height: 2px; border-radius: 1px; margin: 0; cursor: pointer; outline: none; }
+.hrange::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 12px; height: 12px; border-radius: 50%; background: currentColor; border: 0; }
+.hrange::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: currentColor; border: 0; }
+.hrange::-moz-range-track { background: transparent; }
+.seek { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; cursor: pointer; }
+.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border: 0; background: transparent; }
+.seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; background: transparent; }
+
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.eq i { display: block; width: 2.5px; height: 12px; border-radius: 1px; transform-origin: 50% 100%; animation: eq .9s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-duration: .72s; animation-delay: -.3s; }
+.eq i:nth-child(3) { animation-duration: 1.08s; animation-delay: -.55s; }
+.eq.is-paused i { animation-play-state: paused; }
+.spin { animation: spin 3.4s linear infinite; }
+
+.a-screen { animation: fadeIn .45s ease backwards; }
+.a-up { animation: fadeUp .8s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-fade { animation: fadeIn .7s ease backwards; }
+.a-disc { animation: discIn 1.2s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-arm { animation: armIn .9s .35s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-row { animation: fadeUp .6s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-bar { animation: slideUp .7s .15s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-pop { animation: popIn .65s cubic-bezier(.34,1.5,.5,1) backwards; }
+.a-rise { animation: rise .9s cubic-bezier(.2,.85,.25,1) backwards; }
+.a-rowin { animation: rowIn .45s cubic-bezier(.2,.8,.2,1) backwards; }
+.a-popover { animation: popover .3s cubic-bezier(.2,.8,.2,1) backwards; }
+.is-ready { animation: pop .6s cubic-bezier(.34,1.6,.5,1); }
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes discIn { from { opacity: 0; transform: translateX(-160px) rotate(-140deg) scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes armIn { from { opacity: 0; transform: translateY(-40px); } to { opacity: 1; transform: none; } }
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes popIn { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes rise { from { opacity: 0; transform: translateY(50px); } to { opacity: 1; transform: none; } }
+@keyframes rowIn { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes popover { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

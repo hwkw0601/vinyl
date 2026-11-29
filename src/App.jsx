@@ -1,0 +1,678 @@
+import { Component } from 'react';
+import {
+  COLORS, COLOR, FONTS, FONT, SIZES, SIZE, SONGS, SONG, SEED, EMPTY_DRAFT
+} from './data/library.js';
+import {
+  RING_C, ROW_H, SHELF_CX, thickOf, shelfLayout, artCss, coverInk, coverBg,
+  gapRings, fmt, pad2, rgba, totalMin, spineFs, titleFs
+} from './lib/art.js';
+import { enrichSong, searchTracks } from './lib/itunes.js';
+import Nav from './components/Nav.jsx';
+import TracklistScreen from './components/TracklistScreen.jsx';
+import ArchivesScreen from './components/ArchivesScreen.jsx';
+import NewPlaylistScreen from './components/NewPlaylistScreen.jsx';
+
+const STAGE_W = 1194;
+const STAGE_H = 834;
+
+// Register an externally-sourced (iTunes) track so downstream SONG[id] lookups work.
+function registerSong(track) { if (track && !SONG[track.id]) SONG[track.id] = track; }
+
+export default class App extends Component {
+  constructor(props) {
+    super(props);
+    const p = { startScreen: 'tracklist', rpm: '33', autoplay: true };
+    this.props_ = p;
+    const playlists = SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() }));
+    const startIdx = Math.max(0, playlists.findIndex((x) => x.id === 'p1'));
+    this.state = {
+      screen: p.startScreen,
+      playlists,
+      currentId: 'p1', trackIdx: 0, playing: false, sec: 0,
+      repeat: 'off', shuffle: false, sel: -1,
+      volume: 70, lastVolume: 70,
+      shelfX: shelfLayout(playlists).centers[startIdx], shelfAnim: 'none', shelfDrag: false,
+      labelFront: 'a', labelSongA: null, labelSongB: null,
+      draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }),
+      query: '', searchResults: [], searching: false,
+      drag: null, noAnim: false,
+      scale: 1, rev: 0
+    };
+    this.pos = 0; this.angle = 0; this.vel = 0; this.last = 0;
+    this.hasPreview = false;
+
+    this.tick = this.tick.bind(this);
+    this.onDragMove = this.onDragMove.bind(this);
+    this.onDragEnd = this.onDragEnd.bind(this);
+    this.onShelfMove = this.onShelfMove.bind(this);
+    this.onShelfUp = this.onShelfUp.bind(this);
+    this.fit = this.fit.bind(this);
+  }
+
+  componentDidMount() {
+    this.reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    // Real audio element — the music source's 30s preview streams play through this.
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.volume = this.state.volume / 100;
+    audio.addEventListener('ended', () => this.onEnded());
+    audio.addEventListener('loadedmetadata', () => this.bump());
+    this.audio = audio;
+
+    this.fit();
+    window.addEventListener('resize', this.fit);
+
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.tick);
+
+    // Set the opening track (loads its preview once enriched).
+    const first = this.currentTrack();
+    this.setState({ labelSongA: first || null });
+    this.loadTrack(first, false);
+
+    // Enrich the current playlist first, then the rest of the library.
+    this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
+    this.enrichList(SONGS);
+
+    if (this.state.screen === 'archives') this.enterArchives();
+    if (this.state.screen === 'tracklist' && this.props_.autoplay !== false) {
+      this.playT = setTimeout(() => this.setPlaying(true), 1000);
+    }
+  }
+
+  componentWillUnmount() {
+    cancelAnimationFrame(this.raf);
+    [this.playT, this.selT, this.wheelT, this.searchT].forEach((t) => clearTimeout(t));
+    window.removeEventListener('resize', this.fit);
+    window.removeEventListener('pointermove', this.onDragMove);
+    window.removeEventListener('pointerup', this.onDragEnd);
+    window.removeEventListener('pointercancel', this.onDragEnd);
+    window.removeEventListener('pointermove', this.onShelfMove);
+    window.removeEventListener('pointerup', this.onShelfUp);
+    window.removeEventListener('pointercancel', this.onShelfUp);
+    if (this.audio) { this.audio.pause(); this.audio.src = ''; }
+  }
+
+  bump() { this.setState((s) => ({ rev: s.rev + 1 })); }
+
+  fit() {
+    const w = window.innerWidth, h = window.innerHeight;
+    const scale = Math.min(w / STAGE_W, h / STAGE_H);
+    this.setState({ scale });
+  }
+
+  // ---------- music source enrichment ----------
+  enrichList(songs) {
+    (songs || []).forEach((song) => {
+      if (!song || song.enriched) return;
+      enrichSong(song).then((s) => this.onEnriched(s));
+    });
+  }
+  onEnriched(song) {
+    if (!song) return;
+    // If the now-playing track just got its preview, start the real audio.
+    const cur = this.currentTrack();
+    if (cur && cur.id === song.id && !this.hasPreview && song.preview) {
+      this.loadTrack(song, this.state.playing);
+    }
+    this.bump();
+  }
+
+  // ---------- audio ----------
+  loadTrack(song, autoplay) {
+    if (!this.audio) return;
+    this.pos = 0;
+    this.hasPreview = !!(song && song.preview);
+    if (this.hasPreview) {
+      if (this.audio.src !== song.preview) this.audio.src = song.preview;
+      this.audio.currentTime = 0;
+      this.audio.volume = this.state.volume / 100;
+      if (autoplay) this.applyPlay(true);
+    } else {
+      this.audio.removeAttribute('src');
+      this.audio.load && this.audio.load();
+    }
+  }
+  applyPlay(play) {
+    if (!this.audio) return;
+    if (play && this.hasPreview) {
+      const pr = this.audio.play();
+      // Browsers block autoplay with sound before a user gesture — if so, settle
+      // into a cued, paused state rather than showing "playing" with no sound.
+      if (pr && pr.catch) pr.catch(() => { if (this.state.playing) this.setState({ playing: false }); });
+    } else {
+      this.audio.pause();
+    }
+  }
+  setPlaying(play) {
+    this.setState({ playing: play });
+    this.applyPlay(play);
+  }
+
+  currentPl() {
+    const s = this.state;
+    for (let i = 0; i < s.playlists.length; i++) if (s.playlists[i].id === s.currentId) return s.playlists[i];
+    return s.playlists[0];
+  }
+  currentTrack() {
+    const pl = this.currentPl();
+    return SONG[pl.songs[Math.min(this.state.trackIdx, pl.songs.length - 1)]];
+  }
+  effDur() {
+    const tr = this.currentTrack();
+    if (this.hasPreview && this.audio && this.audio.duration && isFinite(this.audio.duration)) return this.audio.duration;
+    return tr ? tr.d : 0;
+  }
+
+  tick(t) {
+    const dt = Math.min(0.05, Math.max(0, (t - this.last) / 1000));
+    this.last = t;
+    const s = this.state;
+    const rpm = Number(this.props_.rpm || 33);
+    const target = (s.playing && !this.reduce) ? rpm * 6 : 0;
+    this.vel += (target - this.vel) * Math.min(1, dt * (s.playing ? 1.5 : 2.4));
+    if (Math.abs(this.vel) > 0.02) {
+      this.angle = (this.angle + this.vel * dt) % 360;
+      if (this.discEl) this.discEl.style.transform = 'rotate(' + this.angle.toFixed(2) + 'deg)';
+    }
+
+    const tr = this.currentTrack();
+    const usingAudio = this.hasPreview && this.audio && !this.audio.paused && !this.audio.ended;
+    if (usingAudio) {
+      this.pos = this.audio.currentTime;
+    } else if (s.playing && !this.hasPreview && tr) {
+      // Fallback simulated clock when no preview is available for this track.
+      this.pos += dt;
+      if (this.pos >= tr.d) this.onEnded();
+    }
+
+    const dur = this.effDur();
+    const frac = dur ? Math.min(1, this.pos / dur) : 0;
+    if (this.ringEl) this.ringEl.style.strokeDashoffset = (RING_C * (1 - frac)).toFixed(1);
+    if (this.knobEl) this.knobEl.style.transform = 'rotate(' + (frac * 360).toFixed(2) + 'deg)';
+    if (this.barEl) this.barEl.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
+    if (this.seekEl && !this.seeking) this.seekEl.value = String(Math.round(frac * 1000));
+    const sec = Math.floor(this.pos);
+    if (sec !== this.state.sec) this.setState({ sec });
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
+  setTrack(idx, extra) {
+    const pl = extra && extra.currentId ? this.state.playlists.filter((p) => p.id === extra.currentId)[0] : this.currentPl();
+    const song = SONG[pl.songs[idx]];
+    const front = this.state.labelFront === 'a' ? 'b' : 'a';
+    const patch = { trackIdx: idx, sec: 0, labelFront: front };
+    patch[front === 'a' ? 'labelSongA' : 'labelSongB'] = song || null;
+    const willPlay = extra && 'playing' in extra ? extra.playing : this.state.playing;
+    this.loadTrack(song, willPlay);
+    if (song && !song.enriched) enrichSong(song).then((s) => this.onEnriched(s));
+    this.setState(Object.assign(patch, extra || {}));
+  }
+
+  onEnded() {
+    const s = this.state, n = this.currentPl().songs.length;
+    if (s.repeat === 'one') { this.pos = 0; if (this.audio && this.hasPreview) { this.audio.currentTime = 0; this.audio.play().catch(() => {}); } return; }
+    let nx;
+    if (s.shuffle && n > 1) { do { nx = Math.floor(Math.random() * n); } while (nx === s.trackIdx); }
+    else nx = s.trackIdx + 1;
+    if (nx >= n) {
+      if (s.repeat === 'all') nx = 0;
+      else { this.setTrack(0, { playing: false }); return; }
+    }
+    this.setTrack(nx, { playing: true });
+  }
+
+  nextTrack() {
+    const s = this.state, n = this.currentPl().songs.length; let i;
+    if (s.shuffle && n > 1) { do { i = Math.floor(Math.random() * n); } while (i === s.trackIdx); }
+    else i = (s.trackIdx + 1) % n;
+    this.setTrack(i);
+  }
+  prevTrack() {
+    if (this.pos > 3) { this.pos = 0; if (this.audio && this.hasPreview) this.audio.currentTime = 0; this.setState({ sec: 0 }); return; }
+    const n = this.currentPl().songs.length;
+    this.setTrack((this.state.trackIdx - 1 + n) % n);
+  }
+  playTrack(i) {
+    if (i === this.state.trackIdx) this.setPlaying(!this.state.playing);
+    else this.setTrack(i, { playing: true });
+  }
+
+  go(screen) {
+    if (screen === this.state.screen) return;
+    this.setState({ screen, query: '' });
+    if (screen === 'archives') this.enterArchives();
+  }
+
+  // ---------- Archives shelf carousel ----------
+  enterArchives(idx, playlists) {
+    const s = this.state;
+    playlists = playlists || s.playlists;
+    if (idx == null) idx = Math.max(0, playlists.findIndex((p) => p.id === s.currentId));
+    const c = shelfLayout(playlists).centers;
+    clearTimeout(this.selT); clearTimeout(this.wheelT);
+    this.setState({ shelfX: c[idx] || 0, shelfAnim: 'none', shelfDrag: false, sel: -1 });
+    this.selectLater(idx, 900);
+  }
+  selectLater(i, ms) { clearTimeout(this.selT); this.selT = setTimeout(() => this.setState({ sel: i }), ms); }
+  nearest(x) {
+    const c = shelfLayout(this.state.playlists).centers; let best = 0, bd = 1e9;
+    for (let i = 0; i < c.length; i++) { const d = Math.abs(c[i] - x); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  snapTo(i) {
+    const c = shelfLayout(this.state.playlists).centers;
+    i = Math.max(0, Math.min(c.length - 1, i));
+    clearTimeout(this.wheelT);
+    if (i === this.state.sel && Math.abs(this.state.shelfX - c[i]) < 1) return;
+    this.setState({ shelfX: c[i], shelfAnim: 'snap', shelfDrag: false, sel: -1 });
+    this.selectLater(i, 600);
+  }
+  stepShelf(dir) {
+    const s = this.state;
+    const cur = s.sel >= 0 ? s.sel : this.nearest(s.shelfX);
+    this.snapTo(cur + dir);
+  }
+  shelfDown(e) {
+    if (e.button != null && e.button !== 0) return;
+    const t = e.currentTarget, r = t.getBoundingClientRect();
+    this.shScale = t.offsetWidth ? r.width / t.offsetWidth : 1;
+    this.shX0 = e.clientX;
+    this.shStart = this.state.shelfX;
+    this.shMoved = false;
+    this.shDown = true;
+    this.shSamples = [{ x: e.clientX, t: performance.now() }];
+    window.addEventListener('pointermove', this.onShelfMove);
+    window.addEventListener('pointerup', this.onShelfUp);
+    window.addEventListener('pointercancel', this.onShelfUp);
+  }
+  onShelfMove(e) {
+    if (!this.shDown) return;
+    const dx = (e.clientX - this.shX0) / (this.shScale || 1);
+    if (!this.shMoved && Math.abs(dx) < 6) return;
+    if (!this.shMoved) { this.shMoved = true; clearTimeout(this.selT); clearTimeout(this.wheelT); }
+    const c = shelfLayout(this.state.playlists).centers, min = c[0], max = c[c.length - 1];
+    let x = this.shStart - dx;
+    if (x < min) x = min - (min - x) * 0.35;
+    if (x > max) x = max + (x - max) * 0.35;
+    this.shSamples.push({ x: e.clientX, t: performance.now() });
+    if (this.shSamples.length > 6) this.shSamples.shift();
+    this.setState({ shelfX: x, shelfAnim: 'none', shelfDrag: true, sel: -1 });
+  }
+  onShelfUp() {
+    window.removeEventListener('pointermove', this.onShelfMove);
+    window.removeEventListener('pointerup', this.onShelfUp);
+    window.removeEventListener('pointercancel', this.onShelfUp);
+    this.shDown = false;
+    if (!this.shMoved) return;
+    const smp = this.shSamples || []; let v = 0;
+    if (smp.length > 1) {
+      const a = smp[0], b = smp[smp.length - 1];
+      v = (b.x - a.x) / Math.max(1, b.t - a.t) / (this.shScale || 1);
+    }
+    this.snapTo(this.nearest(this.state.shelfX - v * 220));
+  }
+  onShelfWheel(e) {
+    let d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d) return;
+    if (e.deltaMode === 1) d *= 32;
+    const c = shelfLayout(this.state.playlists).centers;
+    const x = Math.max(c[0] - 40, Math.min(c[c.length - 1] + 40, this.state.shelfX + d));
+    clearTimeout(this.selT); clearTimeout(this.wheelT);
+    this.setState({ shelfX: x, shelfAnim: 'wheel', sel: -1 });
+    this.wheelT = setTimeout(() => this.snapTo(this.nearest(this.state.shelfX)), 160);
+  }
+  tapShelf(i) {
+    if (this.shMoved) { this.shMoved = false; return; }
+    if (this.state.sel === i) { this.openSelected(); return; }
+    const c = shelfLayout(this.state.playlists).centers;
+    if (Math.abs(this.state.shelfX - c[i]) < 1) { clearTimeout(this.selT); this.setState({ sel: i }); return; }
+    this.snapTo(i);
+  }
+  openSelected() {
+    const p = this.state.playlists[this.state.sel]; if (!p) return;
+    clearTimeout(this.playT);
+    this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1 });
+    this.enrichList(p.songs.map((id) => SONG[id]));
+    this.playT = setTimeout(() => this.setPlaying(true), 1000);
+  }
+
+  // ---------- new playlist draft ----------
+  setDraft(patch) { this.setState({ draft: Object.assign({}, this.state.draft, patch) }); }
+  addTrack(track) {
+    registerSong(track);
+    const songs = this.state.draft.songs.slice(), i = songs.indexOf(track.id);
+    if (i >= 0) songs.splice(i, 1); else songs.push(track.id);
+    if (!track.enriched) enrichSong(track).then((s) => this.onEnriched(s));
+    this.setDraft({ songs });
+  }
+  moveSong(i, dir) {
+    const songs = this.state.draft.songs.slice(), j = i + dir;
+    if (j < 0 || j >= songs.length) return;
+    const t = songs[i]; songs[i] = songs[j]; songs[j] = t;
+    this.setDraft({ songs });
+  }
+  removeSong(i) { const songs = this.state.draft.songs.slice(); songs.splice(i, 1); this.setDraft({ songs }); }
+
+  runSearch(query) {
+    clearTimeout(this.searchT);
+    const q = query.trim();
+    if (!q) { this.setState({ searchResults: [], searching: false }); return; }
+    this.setState({ searching: true });
+    this.searchT = setTimeout(() => {
+      const token = (this.searchToken = (this.searchToken || 0) + 1);
+      searchTracks(q, 8).then((tracks) => {
+        if (token !== this.searchToken) return;
+        tracks.forEach(registerSong);
+        this.setState({ searchResults: tracks, searching: false });
+      }).catch(() => { if (token === this.searchToken) this.setState({ searchResults: [], searching: false }); });
+    }, 280);
+  }
+
+  startDrag(i, e) {
+    if (e.button != null && e.button !== 0) return;
+    if (e.preventDefault) e.preventDefault();
+    const t = e.currentTarget;
+    const rect = t.getBoundingClientRect();
+    this.dragScale = t.offsetHeight ? rect.height / t.offsetHeight : 1;
+    this.dragY0 = e.clientY;
+    try { t.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    window.addEventListener('pointermove', this.onDragMove);
+    window.addEventListener('pointerup', this.onDragEnd);
+    window.addEventListener('pointercancel', this.onDragEnd);
+    this.setState({ drag: { from: i, over: i, dy: 0 } });
+  }
+  onDragMove(e) {
+    const d = this.state.drag; if (!d) return;
+    const n = this.state.draft.songs.length;
+    const dy = (e.clientY - this.dragY0) / (this.dragScale || 1);
+    const over = Math.max(0, Math.min(n - 1, d.from + Math.round(dy / ROW_H)));
+    this.setState({ drag: { from: d.from, over, dy } });
+  }
+  onDragEnd() {
+    window.removeEventListener('pointermove', this.onDragMove);
+    window.removeEventListener('pointerup', this.onDragEnd);
+    window.removeEventListener('pointercancel', this.onDragEnd);
+    const d = this.state.drag; if (!d) return;
+    const songs = this.state.draft.songs.slice();
+    const m = songs.splice(d.from, 1)[0]; songs.splice(d.over, 0, m);
+    this.setState({ drag: null, noAnim: true, draft: Object.assign({}, this.state.draft, { songs }) });
+    requestAnimationFrame(() => requestAnimationFrame(() => this.setState({ noAnim: false })));
+  }
+
+  save() {
+    const d = this.state.draft;
+    if (!d.title.trim() || !d.songs.length) return;
+    const p = { id: 'u' + Date.now(), title: d.title.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, songs: d.songs.slice() };
+    const playlists = this.state.playlists.concat([p]);
+    this.setState({ playlists, draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
+    this.enterArchives(playlists.length - 1, playlists);
+  }
+
+  handlers() {
+    if (this._h) return this._h;
+    this._h = {
+      goArchives: () => this.go('archives'),
+      goTracklist: () => this.go('tracklist'),
+      goNew: () => this.go('new'),
+      togglePlay: () => this.setPlaying(!this.state.playing),
+      next: () => this.nextTrack(),
+      prev: () => this.prevTrack(),
+      toggleShuffle: () => this.setState({ shuffle: !this.state.shuffle }),
+      toggleRepeat: () => this.setState({ repeat: this.state.repeat === 'off' ? 'all' : this.state.repeat === 'all' ? 'one' : 'off' }),
+      onSeek: (e) => {
+        const dur = this.effDur(); if (!dur) return;
+        this.pos = (Number(e.target.value) / 1000) * dur;
+        if (this.audio && this.hasPreview) this.audio.currentTime = this.pos;
+        this.setState({ sec: Math.floor(this.pos) });
+      },
+      seekStart: () => { this.seeking = true; },
+      seekEnd: () => { this.seeking = false; },
+      onVolume: (e) => {
+        const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+        if (this.audio) this.audio.volume = v / 100;
+        this.setState(v > 0 ? { volume: v, lastVolume: v } : { volume: 0 });
+      },
+      toggleMute: () => {
+        const s = this.state; const nv = s.volume > 0 ? 0 : (s.lastVolume || 70);
+        if (this.audio) this.audio.volume = nv / 100;
+        this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
+      },
+      shelfDown: (e) => this.shelfDown(e),
+      onShelfWheel: (e) => this.onShelfWheel(e),
+      shelfPrev: () => this.stepShelf(-1),
+      shelfNext: () => this.stepShelf(1),
+      openSelected: () => this.openSelected(),
+      onTitle: (e) => this.setDraft({ title: String(e.target.value).slice(0, 40) }),
+      onDesc: (e) => this.setDraft({ desc: String(e.target.value).slice(0, 160) }),
+      onThick: (e) => this.setDraft({ thick: Math.max(36, Math.min(110, Number(e.target.value) || 64)) }),
+      onQuery: (e) => { const q = e.target.value; this.setState({ query: q }); this.runSearch(q); },
+      clearQuery: () => { this.setState({ query: '', searchResults: [], searching: false }); this.searchToken = (this.searchToken || 0) + 1; },
+      save: () => this.save(),
+      resetDraft: () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [] })
+    };
+    return this._h;
+  }
+
+  computed() {
+    const s = this.state;
+    const h = this.handlers();
+    const refs = this._refs || (this._refs = {
+      disc: (el) => { this.discEl = el; },
+      ring: (el) => { this.ringEl = el; },
+      knob: (el) => { this.knobEl = el; },
+      bar: (el) => { this.barEl = el; },
+      seek: (el) => { this.seekEl = el; }
+    });
+
+    // ---------- tracklist ----------
+    const pl = this.currentPl();
+    const col = COLOR[pl.color] || COLORS[0];
+    const idx = Math.min(s.trackIdx, pl.songs.length - 1);
+    const tr = SONG[pl.songs[idx]];
+    const dur = this.effDur();
+    const frac = dur ? Math.min(1, s.sec / dur) : 0;
+    const artists = [];
+    pl.songs.forEach((id) => { const a = SONG[id] && SONG[id].ar; if (a && artists.indexOf(a) < 0) artists.push(a); });
+    const rows = pl.songs.map((id, i) => {
+      const x = SONG[id], isCur = i === idx;
+      return {
+        id, song: x, num: (i + 1) + '.', title: x.t, artist: x.ar, dur: fmt(x.d),
+        isCur, notCur: !isCur, titleColor: isCur ? col.acc : '#EDEDED',
+        delay: (0.24 + i * 0.045).toFixed(3) + 's',
+        aria: (isCur && s.playing ? 'Pause ' : 'Play ') + x.t + ' by ' + x.ar,
+        play: () => this.playTrack(i)
+      };
+    });
+    const vol = s.volume / 100;
+    const isWhiteAcc = col.acc === '#FFFFFF';
+
+    // ---------- archives ----------
+    const sel = s.sel;
+    const selPl = sel >= 0 ? s.playlists[sel] : null;
+    const selCol = selPl ? COLOR[selPl.color] : null;
+    const selFnt = selPl ? FONT[selPl.font] : FONTS[0];
+    const selW = selPl ? thickOf(selPl) : 0;
+    const pushAmt = 230 - selW / 2;
+    const lay = shelfLayout(s.playlists);
+    const focusIdx = sel >= 0 ? sel : this.nearest(s.shelfX);
+    const focusCol = COLOR[(s.playlists[focusIdx] || {}).color] || COLORS[0];
+    const shelf = s.playlists.map((p, i) => {
+      const c = COLOR[p.color] || COLORS[0], f = FONT[p.font] || FONTS[0];
+      const w = thickOf(p), isSel = i === sel;
+      const push = sel < 0 ? 0 : (isSel ? -55 : (i < sel ? -pushAmt : pushAmt));
+      const firstSong = SONG[p.songs[0]];
+      return {
+        left: lay.lefts[i], w, push, half: w / 2, coverL: (w - 300) / 2,
+        delay: (0.06 + i * 0.05).toFixed(2) + 's',
+        boxT: isSel ? 'translateZ(' + (-w / 2) + 'px) rotateY(-78deg)' : 'translateZ(-150px) rotateY(0deg)',
+        hex: c.hex, ink: c.ink, edge: c.edge,
+        title: p.title, fontCss: f.css, fontW: f.weight, fs: spineFs(p, 1), track: f.track, tcase: f.upper ? 'uppercase' : 'none',
+        firstSong, coverArtist: firstSong ? firstSong.ar : '', coverInk: coverInk(firstSong ? firstSong.art : null),
+        vinylX: isSel ? 112 : 0, vinylR: isSel ? 140 : 0, vinylDelay: isSel ? '.5s' : '0s',
+        aria: (isSel ? 'Open ' : 'Select ') + p.title,
+        openAria: 'Open ' + p.title,
+        tap: () => this.tapShelf(i)
+      };
+    });
+    const dots = s.playlists.map((p, i) => {
+      const on = i === focusIdx;
+      return { w: on ? 18 : 4, bg: on ? focusCol.acc : '#3A3A3C' };
+    });
+
+    // ---------- new playlist ----------
+    const d = s.draft;
+    const dc = COLOR[d.color] || COLORS[0], df = FONT[d.font] || FONTS[0], dz = SIZE[d.size] || SIZES[1];
+    const first = d.songs.length ? SONG[d.songs[0]] : null;
+    const valid = !!(d.title.trim() && d.songs.length);
+    const draftIds = d.songs;
+    const results = s.searchResults.map((x) => {
+      const added = draftIds.indexOf(x.id) >= 0;
+      return {
+        id: x.id, song: x, title: x.t, artist: x.ar, dur: fmt(x.d), added, notAdded: !added,
+        iconBg: added ? dc.btn : '#2C2C2E', iconInk: added ? dc.btnInk : '#F2F2F2',
+        aria: (added ? 'Remove ' : 'Add ') + x.t + ' by ' + x.ar,
+        add: () => this.addTrack(x)
+      };
+    });
+    const drag = s.drag, n = d.songs.length;
+    const draftRows = d.songs.map((id, i) => {
+      const x = SONG[id] || { t: '', ar: '', d: 0, art: null }; let ty = 0, z = 1, shadow = 'inset 0 0 0 1px rgba(255,255,255,.04)', bg = '#111111', extra = '';
+      let transition = s.noAnim ? 'none' : 'transform .26s cubic-bezier(.2,.8,.2,1), box-shadow .2s, background .2s';
+      if (drag) {
+        if (i === drag.from) { ty = drag.dy; z = 10; shadow = '0 18px 36px -10px rgba(0,0,0,.9), 0 0 0 1px #3A3A3C'; bg = '#1C1C1E'; extra = ' scale(1.02)'; transition = 'box-shadow .2s, background .2s'; }
+        else if (drag.from < drag.over && i > drag.from && i <= drag.over) ty = -ROW_H;
+        else if (drag.from > drag.over && i < drag.from && i >= drag.over) ty = ROW_H;
+      }
+      return {
+        id, song: x, num: pad2(i + 1), title: x.t, artist: x.ar, dur: fmt(x.d), isCover: i === 0,
+        bg, shadow, z, transition, transform: 'translateY(' + ty.toFixed(1) + 'px)' + extra,
+        upDisabled: i === 0, downDisabled: i === n - 1,
+        upColor: i === 0 ? '#3A3A3C' : '#AEAEB2', downColor: i === n - 1 ? '#3A3A3C' : '#AEAEB2',
+        dragAria: 'Drag to reorder ' + x.t, upAria: 'Move ' + x.t + ' up', downAria: 'Move ' + x.t + ' down', removeAria: 'Remove ' + x.t,
+        startDrag: (e) => this.startDrag(i, e),
+        up: () => this.moveSong(i, -1), down: () => this.moveSong(i, 1), remove: () => this.removeSong(i)
+      };
+    });
+    const thick = thickOf(d);
+    const thickPct = ((thick - 36) / (110 - 36) * 100).toFixed(1);
+    const q = s.query.trim();
+
+    return Object.assign({}, h, {
+      refs,
+      acc: col.acc, accInk: col.btnInk,
+      accGlow: rgba(col.acc, (isWhiteAcc ? 0.05 : 0.08) + (isWhiteAcc ? 0.08 : 0.17) * vol),
+      navX: s.screen === 'archives' ? 0 : s.screen === 'tracklist' ? 128 : 256,
+      navW: { archives: s.screen === 'archives' ? 500 : 300, tracklist: s.screen === 'tracklist' ? 500 : 300, new: s.screen === 'new' ? 500 : 300 },
+      navC: { archives: s.screen === 'archives' ? '#FFFFFF' : '#8E8E93', tracklist: s.screen === 'tracklist' ? '#FFFFFF' : '#8E8E93', new: s.screen === 'new' ? '#FFFFFF' : '#8E8E93' },
+      navCur: { archives: s.screen === 'archives' ? 'page' : 'false', tracklist: s.screen === 'tracklist' ? 'page' : 'false', new: s.screen === 'new' ? 'page' : 'false' },
+      isTracklist: s.screen === 'tracklist', isArchives: s.screen === 'archives', isNew: s.screen === 'new',
+
+      gapRings: gapRings(pl.songs),
+      labelSongA: s.labelSongA || tr, labelSongB: s.labelSongB || s.labelSongA || tr,
+      labelAOp: s.labelFront === 'a' ? 1 : 0, labelBOp: s.labelFront === 'b' ? 1 : 0,
+      armDeg: s.playing ? (-4 + 28 * frac).toFixed(2) : -14,
+      volume: s.volume,
+      volTrack: 'linear-gradient(90deg, ' + col.acc + ' 0 ' + s.volume + '%, #2C2C2E ' + s.volume + '% 100%)',
+      volHigh: s.volume >= 50, volLow: s.volume > 0 && s.volume < 50, volMuted: s.volume === 0,
+      muteAria: s.volume === 0 ? 'Unmute' : 'Mute',
+      volIconColor: s.volume === 0 ? '#8E8E93' : '#EDEDED',
+      plTitle: pl.title,
+      titleSize: titleFs(pl.title),
+      plArtists: artists.slice(0, 4).join(', ') + (artists.length > 4 ? ' + ' + (artists.length - 4) + ' more' : ''),
+      rows,
+      eqState: s.playing ? '' : 'is-paused',
+      curNum: (idx + 1) + '.', curSong: tr, curTitle: tr ? tr.t : '', curArtist: tr ? tr.ar : '',
+      isPlaying: s.playing, isPaused: !s.playing, playAria: s.playing ? 'Pause' : 'Play',
+      shufflePressed: s.shuffle ? 'true' : 'false', shuffleColor: s.shuffle ? col.acc : '#8E8E93',
+      repeatAria: s.repeat === 'off' ? 'Repeat off' : s.repeat === 'all' ? 'Repeat all' : 'Repeat one',
+      repeatColor: s.repeat !== 'off' ? col.acc : '#8E8E93', repeatOne: s.repeat === 'one',
+      timeNow: fmt(s.sec), timeTotal: fmt(dur),
+
+      pvOp: selPl ? 1 : 0, pvScale: selPl ? 1 : 0.8,
+      pvSong: selPl ? SONG[selPl.songs[0]] : null,
+      ledBg: selPl ? selCol.acc : '#2C2C2E',
+      ledGlow: selPl ? '0 0 8px 1px ' + rgba(selCol.acc, 0.8) : 'none',
+      miniArm: selPl ? 24 : 2,
+      shelf, dots,
+      trackW: lay.width,
+      trackX: (SHELF_CX - s.shelfX).toFixed(1),
+      trackTransition: s.shelfAnim === 'snap' ? 'transform .7s cubic-bezier(.2,.85,.25,1)' : s.shelfAnim === 'wheel' ? 'transform .18s ease-out' : 'none',
+      shelfCursor: s.shelfDrag ? 'grabbing' : 'grab',
+      hasSel: !!selPl,
+      selFont: selFnt.css, selWeight: selFnt.weight, selTrack: selFnt.track, selCase: selFnt.upper ? 'uppercase' : 'none',
+      selTitle: selPl ? selPl.title : '',
+      selDesc: selPl ? selPl.desc : '',
+      nextDisabled: !selPl,
+      nextBg: selPl ? selCol.btn : '#1C1C1E',
+      nextInk: selPl ? selCol.btnInk : '#636366',
+      nextShadow: selPl ? '0 12px 32px -10px ' + rgba(selCol.btn, 0.55) : 'inset 0 0 0 1px rgba(255,255,255,.06)',
+      nextCls: selPl ? 'is-ready' : '',
+      nextArrowX: selPl ? 3 : 0,
+
+      npSpineW: Math.round(thick * 0.8),
+      npShift: first ? -35 : 0,
+      npHex: dc.hex, npInk: dc.ink, npEdge: dc.edge,
+      npFont: df.css, npFontW: df.weight, npTrack: df.track, npCase: df.upper ? 'uppercase' : 'none',
+      npFs: spineFs({ title: d.title.trim() || 'Untitled', font: d.font, size: d.size, thick: d.thick }, 0.8),
+      npTitle: d.title.trim() || 'Untitled',
+      npFirstSong: first,
+      npCoverArtist: first ? first.ar : '', npCoverInk: coverInk(first ? first.art : null),
+      npVinylX: first ? 70 : 0, npVinylR: first ? 160 : 0,
+      npColorName: dc.name.toUpperCase(),
+      hasSongs: n > 0, noSongs: n === 0,
+      swatches: COLORS.map((c) => {
+        const on = c.id === d.color;
+        return {
+          name: c.name, hex: c.hex, ink: c.ink, on, pressed: on ? 'true' : 'false', scale: on ? 1.14 : 1,
+          ring: on ? '0 0 0 2px #000000, 0 0 0 4px #FFFFFF' : (c.id === 'black' ? 'inset 0 0 0 1px rgba(255,255,255,.3)' : 'none'),
+          pick: () => this.setDraft({ color: c.id })
+        };
+      }),
+      fontChips: FONTS.map((f) => {
+        const on = f.id === d.font;
+        return { name: f.name, css: f.css, weight: f.weight, pressed: on ? 'true' : 'false', bg: on ? '#FFFFFF' : '#1C1C1E', color: on ? '#000000' : '#F2F2F2', ring: on ? 'none' : 'inset 0 0 0 1px rgba(255,255,255,.05)', pick: () => this.setDraft({ font: f.id }) };
+      }),
+      sizeOpts: SIZES.map((z) => {
+        const on = z.id === d.size;
+        return { label: z.name, aria: z.label, pressed: on ? 'true' : 'false', weight: on ? 600 : 400, pick: () => this.setDraft({ size: z.id }) };
+      }),
+      sizeX: (SIZES.indexOf(dz) * 100) + '%',
+      draftThick: thick,
+      thickTrack: 'linear-gradient(90deg, ' + dc.btn + ' 0 ' + thickPct + '%, #2C2C2E ' + thickPct + '% 100%)',
+      draftTitle: d.title, draftDesc: d.desc,
+      draftFontCss: df.css, draftFontW: df.weight, draftTrack: df.track, draftCase: df.upper ? 'uppercase' : 'none',
+      draftMeta: n + ' SONGS · ' + totalMin(d.songs) + ' MIN',
+      query: s.query, hasQuery: q.length > 0, results, searching: s.searching,
+      noResults: q.length > 0 && !s.searching && results.length === 0,
+      draftRows,
+      coverBadgeBg: dc.btn, coverBadgeInk: dc.btnInk,
+      saveDisabled: !valid,
+      saveBg: valid ? dc.btn : '#1C1C1E', saveInk: valid ? dc.btnInk : '#636366',
+      saveShadow: valid ? '0 12px 32px -10px ' + rgba(dc.btn, 0.55) : 'inset 0 0 0 1px rgba(255,255,255,.06)',
+      saveCls: valid ? 'is-ready' : ''
+    });
+  }
+
+  render() {
+    const v = this.computed();
+    return (
+      <div className="viewport">
+        <div className="stage" style={{ transform: `scale(${this.state.scale})` }}>
+          <div style={{
+            width: STAGE_W + 'px', height: STAGE_H + 'px', position: 'relative', overflow: 'hidden',
+            background: '#000000', color: '#F2F2F2',
+            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif",
+            WebkitFontSmoothing: 'antialiased', fontFeatureSettings: "'cv11','ss01'"
+          }}>
+            <Nav v={v} />
+            {v.isTracklist && <TracklistScreen v={v} />}
+            {v.isArchives && <ArchivesScreen v={v} />}
+            {v.isNew && <NewPlaylistScreen v={v} />}
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
