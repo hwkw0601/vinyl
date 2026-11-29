@@ -7,12 +7,14 @@
 // redirectUri() in your Spotify app (for local dev: http://127.0.0.1:5173/).
 
 const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
+// Spotify Connect scopes: control playback on the user's own devices (e.g. the
+// Spotify app on their iPad). Works on mobile, unlike the Web Playback SDK.
 const SCOPES = [
-  'streaming',
   'user-read-email',
   'user-read-private',
+  'user-read-playback-state',
   'user-modify-playback-state',
-  'user-read-playback-state'
+  'user-read-currently-playing'
 ].join(' ');
 const TOKEN_KEY = 'vinyl-archive:sp-tokens';
 const VERIFIER_KEY = 'vinyl-archive:sp-verifier';
@@ -153,54 +155,47 @@ export async function enrichMany(songs, chunk = 8) {
   }
 }
 
-// ---------- Web Playback SDK ----------
-let player = null;
-let deviceId = null;
-let onStateCb = null;
-let onReadyCb = null;
-let sdkLoading = false;
-
-export function initPlayer({ onReady, onState } = {}) {
-  onReadyCb = onReady; onStateCb = onState;
-  if (player) { if (deviceId && onReadyCb) onReadyCb(deviceId); return; }
-  if (window.Spotify && window.Spotify.Player) { createPlayer(); return; }
-  if (sdkLoading) return;
-  sdkLoading = true;
-  window.onSpotifyWebPlaybackSDKReady = () => createPlayer();
-  const tag = document.createElement('script');
-  tag.src = 'https://sdk.scdn.co/spotify-player.js';
-  tag.async = true;
-  document.body.appendChild(tag);
-}
-
-function createPlayer() {
-  player = new window.Spotify.Player({
-    name: 'Vinyl Archive',
-    getOAuthToken: (cb) => { getToken().then((t) => cb(t || '')); },
-    volume: 0.7
-  });
-  player.addListener('ready', ({ device_id }) => { deviceId = device_id; if (onReadyCb) onReadyCb(device_id); });
-  player.addListener('not_ready', () => { deviceId = null; });
-  player.addListener('player_state_changed', (st) => { if (onStateCb) onStateCb(st); });
-  player.addListener('initialization_error', ({ message }) => console.warn('[spotify init]', message));
-  player.addListener('authentication_error', ({ message }) => console.warn('[spotify auth]', message));
-  player.addListener('account_error', ({ message }) => { if (onStateCb) onStateCb({ accountError: true }); console.warn('[spotify account] Premium required', message); });
-  player.connect();
-}
-
-export function playerReady() { return !!deviceId; }
-
-export async function playUri(uri, positionMs = 0) {
+// ---------- Spotify Connect (remote control of the user's devices) ----------
+async function apiSend(method, path, body) {
   const token = await getToken();
-  if (!token || !deviceId || !uri) return;
-  await fetch('https://api.spotify.com/v1/me/player/play?' + new URLSearchParams({ device_id: deviceId }), {
-    method: 'PUT',
-    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uris: [uri], position_ms: positionMs })
-  }).catch(() => {});
+  if (!token) return null;
+  try {
+    const res = await fetch('https://api.spotify.com/v1' + path, {
+      method,
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    return res;
+  } catch (e) { return null; }
 }
-export function resume() { return player ? player.resume() : Promise.resolve(); }
-export function pause() { return player ? player.pause() : Promise.resolve(); }
-export function seek(ms) { return player ? player.seek(Math.max(0, Math.round(ms))) : Promise.resolve(); }
-export function setVolume(v) { return player ? player.setVolume(Math.max(0, Math.min(1, v))) : Promise.resolve(); }
-export function disconnect() { if (player) { try { player.disconnect(); } catch (e) { /* noop */ } } }
+
+// Devices the account can play on (the Spotify app on the iPad, desktop, etc.).
+export async function getDevices() {
+  const data = await apiGet('/me/player/devices');
+  return (data && data.devices) || [];
+}
+
+// Current playback state ({is_playing, progress_ms, item, device}) or null.
+export async function getPlayback() {
+  const token = await getToken();
+  if (!token) return null;
+  try {
+    const res = await fetch('https://api.spotify.com/v1/me/player', { headers: { Authorization: 'Bearer ' + token } });
+    if (res.status === 204 || !res.ok) return null;
+    return await res.json();
+  } catch (e) { return null; }
+}
+
+export function transferTo(deviceId, play) { return apiSend('PUT', '/me/player', { device_ids: [deviceId], play: !!play }); }
+
+export function playUris(uris, deviceId, positionMs = 0) {
+  const q = deviceId ? '?' + new URLSearchParams({ device_id: deviceId }) : '';
+  return apiSend('PUT', '/me/player/play' + q, { uris, position_ms: positionMs });
+}
+export function resumePlayback(deviceId) {
+  const q = deviceId ? '?' + new URLSearchParams({ device_id: deviceId }) : '';
+  return apiSend('PUT', '/me/player/play' + q);
+}
+export function pausePlayback() { return apiSend('PUT', '/me/player/pause'); }
+export function seekTo(ms) { return apiSend('PUT', '/me/player/seek?' + new URLSearchParams({ position_ms: String(Math.max(0, Math.round(ms))) })); }
+export function setVolumePercent(v) { return apiSend('PUT', '/me/player/volume?' + new URLSearchParams({ volume_percent: String(Math.max(0, Math.min(100, Math.round(v)))) })); }
