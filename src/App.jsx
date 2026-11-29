@@ -7,13 +7,19 @@ import {
   gapRings, fmt, pad2, rgba, totalMin, spineFs, titleFs
 } from './lib/art.js';
 import { enrichSong, searchTracks } from './lib/itunes.js';
+import { loadState, saveState } from './lib/store.js';
 import Nav from './components/Nav.jsx';
 import TracklistScreen from './components/TracklistScreen.jsx';
 import ArchivesScreen from './components/ArchivesScreen.jsx';
 import NewPlaylistScreen from './components/NewPlaylistScreen.jsx';
+import MobileShell from './components/mobile/MobileShell.jsx';
 
 const STAGE_W = 1194;
 const STAGE_H = 834;
+const MOBILE_MAX = 820; // below this width we render the dedicated phone layout
+
+// Ids of the built-in library; anything else is an iTunes-sourced track we must persist.
+const BASE_IDS = new Set(SONGS.map((s) => s.id));
 
 // Register an externally-sourced (iTunes) track so downstream SONG[id] lookups work.
 function registerSong(track) { if (track && !SONG[track.id]) SONG[track.id] = track; }
@@ -23,20 +29,35 @@ export default class App extends Component {
     super(props);
     const p = { startScreen: 'tracklist', rpm: '33', autoplay: true };
     this.props_ = p;
-    const playlists = SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() }));
-    const startIdx = Math.max(0, playlists.findIndex((x) => x.id === 'p1'));
+
+    // Restore from localStorage (the local "database") if present.
+    const saved = loadState();
+    if (saved && Array.isArray(saved.customSongs)) {
+      saved.customSongs.forEach((s) => { if (s && s.id) registerSong(s); });
+    }
+    const playlists = (saved && Array.isArray(saved.playlists) && saved.playlists.length)
+      ? saved.playlists.map((x) => Object.assign({}, x, { songs: (x.songs || []).slice() }))
+      : SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() }));
+    const prefs = (saved && saved.prefs) || {};
+    const curExists = playlists.some((x) => x.id === prefs.currentId);
+    const currentId = curExists ? prefs.currentId : (playlists.find((x) => x.id === 'p1') ? 'p1' : playlists[0].id);
+    const startIdx = Math.max(0, playlists.findIndex((x) => x.id === currentId));
+    const draft = (saved && saved.draft) ? Object.assign({}, EMPTY_DRAFT, saved.draft, { songs: (saved.draft.songs || []).slice() }) : Object.assign({}, EMPTY_DRAFT, { songs: [] });
+
     this.state = {
-      screen: p.startScreen,
+      screen: prefs.screen || p.startScreen,
       playlists,
-      currentId: 'p1', trackIdx: 0, playing: false, sec: 0,
-      repeat: 'off', shuffle: false, sel: -1,
-      volume: 70, lastVolume: 70,
+      currentId, trackIdx: Math.max(0, prefs.trackIdx || 0), playing: false, sec: 0,
+      repeat: prefs.repeat || 'off', shuffle: !!prefs.shuffle, sel: -1,
+      volume: typeof prefs.volume === 'number' ? prefs.volume : 70,
+      lastVolume: typeof prefs.lastVolume === 'number' ? prefs.lastVolume : 70,
       shelfX: shelfLayout(playlists).centers[startIdx], shelfAnim: 'none', shelfDrag: false,
       labelFront: 'a', labelSongA: null, labelSongB: null,
-      draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }),
+      draft,
       query: '', searchResults: [], searching: false,
       drag: null, noAnim: false,
-      scale: 1, rev: 0
+      scale: 1, rev: 0,
+      isMobile: typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX
     };
     this.pos = 0; this.angle = 0; this.vel = 0; this.last = 0;
     this.hasPreview = false;
@@ -81,10 +102,22 @@ export default class App extends Component {
     }
   }
 
+  componentDidUpdate(prevProps, prev) {
+    const s = this.state;
+    if (prev.playlists !== s.playlists || prev.draft !== s.draft ||
+        prev.volume !== s.volume || prev.lastVolume !== s.lastVolume ||
+        prev.repeat !== s.repeat || prev.shuffle !== s.shuffle ||
+        prev.currentId !== s.currentId || prev.trackIdx !== s.trackIdx ||
+        prev.screen !== s.screen) {
+      this.schedulePersist();
+    }
+  }
+
   componentWillUnmount() {
     cancelAnimationFrame(this.raf);
     cancelAnimationFrame(this._fadeRaf);
-    [this.playT, this.selT, this.wheelT, this.searchT].forEach((t) => clearTimeout(t));
+    [this.playT, this.selT, this.wheelT, this.searchT, this._persistT].forEach((t) => clearTimeout(t));
+    this.persist();
     window.removeEventListener('resize', this.fit);
     window.removeEventListener('pointermove', this.onDragMove);
     window.removeEventListener('pointerup', this.onDragEnd);
@@ -100,7 +133,34 @@ export default class App extends Component {
   fit() {
     const w = window.innerWidth, h = window.innerHeight;
     const scale = Math.min(w / STAGE_W, h / STAGE_H);
-    this.setState({ scale });
+    this.setState({ scale, isMobile: w < MOBILE_MAX });
+  }
+
+  // ---------- local persistence ----------
+  collectCustomSongs() {
+    const ids = new Set();
+    this.state.playlists.forEach((p) => (p.songs || []).forEach((id) => ids.add(id)));
+    (this.state.draft.songs || []).forEach((id) => ids.add(id));
+    const out = [];
+    ids.forEach((id) => { const s = SONG[id]; if (s && !BASE_IDS.has(id)) out.push(s); });
+    return out;
+  }
+  persist() {
+    const s = this.state;
+    saveState({
+      playlists: s.playlists,
+      draft: s.draft,
+      customSongs: this.collectCustomSongs(),
+      prefs: {
+        volume: s.volume, lastVolume: s.lastVolume,
+        repeat: s.repeat, shuffle: s.shuffle,
+        currentId: s.currentId, trackIdx: s.trackIdx, screen: s.screen
+      }
+    });
+  }
+  schedulePersist() {
+    clearTimeout(this._persistT);
+    this._persistT = setTimeout(() => this.persist(), 350);
   }
 
   // ---------- music source enrichment ----------
@@ -371,13 +431,14 @@ export default class App extends Component {
     if (Math.abs(this.state.shelfX - c[i]) < 1) { clearTimeout(this.selT); this.setState({ sel: i }); return; }
     this.snapTo(i);
   }
-  openSelected() {
-    const p = this.state.playlists[this.state.sel]; if (!p) return;
+  openSelected() { this.openPlaylist(this.state.sel); }
+  openPlaylist(i) {
+    const p = this.state.playlists[i]; if (!p) return;
     clearTimeout(this.playT);
     // Choosing a disc starts its first song on repeat.
     this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1, repeat: 'one' });
     this.enrichList(p.songs.map((id) => SONG[id]));
-    this.playT = setTimeout(() => this.fadeInAndPlay(), 1000);
+    this.playT = setTimeout(() => this.fadeInAndPlay(), 900);
   }
 
   // ---------- new playlist draft ----------
@@ -565,6 +626,18 @@ export default class App extends Component {
       const on = i === focusIdx;
       return { w: on ? 18 : 4, bg: on ? focusCol.acc : '#3A3A3C' };
     });
+    // Flat list for the mobile Archives screen.
+    const mobilePlaylists = s.playlists.map((p, i) => {
+      const c = COLOR[p.color] || COLORS[0], f = FONT[p.font] || FONTS[0];
+      const firstSong = SONG[p.songs[0]];
+      return {
+        id: p.id, title: p.title, creator: (p.creator || '').trim(), desc: p.desc || '',
+        hex: c.hex, acc: c.acc, ink: c.ink, fontCss: f.css, fontW: f.weight,
+        tcase: f.upper ? 'uppercase' : 'none', track: f.track,
+        firstSong, count: p.songs.length, isCurrent: p.id === s.currentId,
+        open: () => this.openPlaylist(i)
+      };
+    });
 
     // ---------- new playlist ----------
     const d = s.draft;
@@ -635,14 +708,14 @@ export default class App extends Component {
       shufflePressed: s.shuffle ? 'true' : 'false', shuffleColor: s.shuffle ? col.acc : '#8E8E93',
       repeatAria: s.repeat === 'off' ? 'Repeat off' : s.repeat === 'all' ? 'Repeat all' : 'Repeat one',
       repeatColor: s.repeat !== 'off' ? col.acc : '#8E8E93', repeatOne: s.repeat === 'one',
-      timeNow: fmt(s.sec), timeTotal: fmt(dur),
+      timeNow: fmt(s.sec), timeTotal: fmt(dur), progressFrac: frac,
 
       pvOp: selPl ? 1 : 0, pvScale: selPl ? 1 : 0.8,
       pvSong: selPl ? SONG[selPl.songs[0]] : null,
       ledBg: selPl ? selCol.acc : '#2C2C2E',
       ledGlow: selPl ? '0 0 8px 1px ' + rgba(selCol.acc, 0.8) : 'none',
       miniArm: selPl ? 24 : 2,
-      shelf, dots,
+      shelf, dots, mobilePlaylists,
       trackW: lay.width,
       trackX: (SHELF_CX - s.shelfX).toFixed(1),
       trackTransition: s.shelfAnim === 'snap' ? 'transform .7s cubic-bezier(.2,.85,.25,1)' : s.shelfAnim === 'wheel' ? 'transform .18s ease-out' : 'none',
@@ -704,6 +777,7 @@ export default class App extends Component {
 
   render() {
     const v = this.computed();
+    if (this.state.isMobile) return <MobileShell v={v} />;
     return (
       <div className="viewport">
         <div className="stage" style={{ transform: `scale(${this.state.scale})` }}>
