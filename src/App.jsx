@@ -8,6 +8,7 @@ import {
 } from './lib/art.js';
 import { enrichSong, searchTracks } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
+import { cloudEnabled, subscribePlaylists, addPlaylist } from './lib/cloud.js';
 import Nav from './components/Nav.jsx';
 import TracklistScreen from './components/TracklistScreen.jsx';
 import ArchivesScreen from './components/ArchivesScreen.jsx';
@@ -23,6 +24,8 @@ const BASE_IDS = new Set(SONGS.map((s) => s.id));
 
 // Register an externally-sourced (iTunes) track so downstream SONG[id] lookups work.
 function registerSong(track) { if (track && !SONG[track.id]) SONG[track.id] = track; }
+// A fresh copy of the built-in playlists (always shown, not stored in the cloud).
+function seedClones() { return SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() })); }
 
 export default class App extends Component {
   constructor(props) {
@@ -35,9 +38,14 @@ export default class App extends Component {
     if (saved && Array.isArray(saved.customSongs)) {
       saved.customSongs.forEach((s) => { if (s && s.id) registerSong(s); });
     }
-    const playlists = (saved && Array.isArray(saved.playlists) && saved.playlists.length)
-      ? saved.playlists.map((x) => Object.assign({}, x, { songs: (x.songs || []).slice() }))
-      : SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() }));
+    // With cloud sync on, the shared library is the source of truth (loaded via a
+    // live subscription); locally-saved playlists are ignored. Without cloud, fall
+    // back to the last locally-saved playlists.
+    const playlists = cloudEnabled()
+      ? seedClones()
+      : ((saved && Array.isArray(saved.playlists) && saved.playlists.length)
+        ? saved.playlists.map((x) => Object.assign({}, x, { songs: (x.songs || []).slice() }))
+        : seedClones());
     const prefs = (saved && saved.prefs) || {};
     const curExists = playlists.some((x) => x.id === prefs.currentId);
     const currentId = curExists ? prefs.currentId : (playlists.find((x) => x.id === 'p1') ? 'p1' : playlists[0].id);
@@ -100,6 +108,30 @@ export default class App extends Component {
     if (this.state.screen === 'tracklist' && this.props_.autoplay !== false) {
       this.playT = setTimeout(() => this.setPlaying(true), 1000);
     }
+
+    // Subscribe to the shared cloud library for live cross-device sync.
+    if (cloudEnabled()) {
+      this.unsub = subscribePlaylists(
+        (list) => this.ingestCloud(list),
+        (err) => { this.cloudError = err; }
+      );
+    }
+  }
+
+  // Merge the live shared playlists after the built-in ones, registering their
+  // embedded song data so any device can render and play them.
+  ingestCloud(list) {
+    const cloud = list.map((doc) => {
+      (doc.songs || []).forEach((s) => { if (s && s.id) registerSong(s); });
+      return {
+        id: doc._docId,
+        title: doc.title || 'Untitled', creator: doc.creator || '', desc: doc.desc || '',
+        color: doc.color || 'neon', font: doc.font || 'condensed', size: doc.size || 'M',
+        thick: doc.thick || 64, shared: true,
+        songs: (doc.songs || []).map((s) => s && s.id).filter(Boolean)
+      };
+    });
+    this.setState({ playlists: seedClones().concat(cloud) });
   }
 
   componentDidUpdate(prevProps, prev) {
@@ -125,6 +157,7 @@ export default class App extends Component {
     window.removeEventListener('pointermove', this.onShelfMove);
     window.removeEventListener('pointerup', this.onShelfUp);
     window.removeEventListener('pointercancel', this.onShelfUp);
+    if (this.unsub) this.unsub();
     if (this.audio) { this.audio.pause(); this.audio.src = ''; }
   }
 
@@ -147,8 +180,10 @@ export default class App extends Component {
   }
   persist() {
     const s = this.state;
+    // With cloud sync on, playlists live in the shared database, not localStorage;
+    // only the personal draft + preferences are kept on-device.
     saveState({
-      playlists: s.playlists,
+      playlists: cloudEnabled() ? undefined : s.playlists,
       draft: s.draft,
       customSongs: this.collectCustomSongs(),
       prefs: {
@@ -507,7 +542,33 @@ export default class App extends Component {
   save() {
     const d = this.state.draft;
     if (!d.title.trim() || !d.songs.length) return;
-    const p = { id: 'u' + Date.now(), title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, songs: d.songs.slice() };
+    // Embed full song data so the playlist is self-contained on every device.
+    const songObjs = d.songs.map((id) => {
+      const s = SONG[id] || {};
+      return {
+        id, t: s.t || '', ar: s.ar || '', d: s.d || 30,
+        cover: s.cover || null, preview: s.preview || null, album: s.album || null,
+        art: s.art || null, external: !!s.external, enriched: true
+      };
+    });
+    const meta = { title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick };
+
+    const resetAndGo = () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
+
+    if (cloudEnabled()) {
+      // Publish to the shared library — the live subscription adds it everywhere.
+      addPlaylist(Object.assign({}, meta, { songs: songObjs }))
+        .catch(() => { // Fall back to a local-only add if the write fails.
+          const p = Object.assign({ id: 'u' + Date.now(), songs: d.songs.slice() }, meta);
+          const playlists = this.state.playlists.concat([p]);
+          this.setState({ playlists });
+          this.enterArchives(playlists.length - 1, playlists);
+        });
+      resetAndGo();
+      return;
+    }
+
+    const p = Object.assign({ id: 'u' + Date.now(), songs: d.songs.slice() }, meta);
     const playlists = this.state.playlists.concat([p]);
     this.setState({ playlists, draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
     this.enterArchives(playlists.length - 1, playlists);
