@@ -54,7 +54,7 @@ export default function TracklistScreen({ v }) {
       <div style={{ position: 'absolute', left: '648px', top: '112px', width: '496px', height: '620px', display: 'flex', flexDirection: 'column' }}>
         <h1 className="a-up" style={{ margin: 0, fontFamily: "'Inter', -apple-system, sans-serif", fontWeight: 700, fontSize: v.titleSize + 'px', lineHeight: '.93', letterSpacing: '-0.03em', textTransform: 'uppercase', color: '#EDEDED', overflowWrap: 'anywhere', animationDelay: '.08s' }}>{v.plTitle}</h1>
         <p className="a-up" style={{ margin: '16px 0 0', fontSize: '13px', lineHeight: '1.55', fontWeight: 400, letterSpacing: '.01em', color: '#8E8E93', animationDelay: '.16s' }}>{v.plDesc}</p>
-        {v.plCreator && <p className="a-up" style={{ margin: '8px 0 0', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', textTransform: 'uppercase', color: v.acc, transition: 'color .6s', animationDelay: '.19s' }}>By {v.plCreator}</p>}
+        {v.plCreator && <p className="a-up" style={{ margin: '4px 0 0', fontSize: '13px', lineHeight: '1.55', fontWeight: 400, letterSpacing: '.01em', color: '#8E8E93', animationDelay: '.19s' }}>By {v.plCreator}</p>}
         <div className="a-up" style={{ marginTop: '30px', paddingLeft: '4px', fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.acc, transition: 'color .6s', animationDelay: '.22s' }}>TRACKLIST</div>
         <ol className="scroll-y" style={{ listStyle: 'none', margin: '10px 0 0', padding: '0 0 12px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {v.rows.map((row) => (
