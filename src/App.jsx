@@ -6,7 +6,11 @@ import {
   RING_C, ROW_H, SHELF_CX, thickOf, shelfLayout, artCss, coverInk, coverBg,
   gapRings, fmt, pad2, rgba, totalMin, spineFs, titleFs
 } from './lib/art.js';
-import { enrichSong, searchTracks } from './lib/itunes.js';
+import {
+  spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
+  initPlayer, playUri, resume as spResume, pause as spPause, seek as spSeek,
+  setVolume as spSetVolume, disconnect as spDisconnect, enrichSong, searchTracks
+} from './lib/spotify.js';
 import { loadState, saveState } from './lib/store.js';
 import { cloudEnabled, subscribePlaylists, addPlaylist, setPlaylist, deletePlaylist } from './lib/cloud.js';
 import Nav from './components/Nav.jsx';
@@ -15,6 +19,7 @@ import ArchivesScreen from './components/ArchivesScreen.jsx';
 import NewPlaylistScreen from './components/NewPlaylistScreen.jsx';
 import MobileShell from './components/mobile/MobileShell.jsx';
 import DeleteModal from './components/DeleteModal.jsx';
+import ConnectSpotify from './components/ConnectSpotify.jsx';
 
 const STAGE_W = 1194;
 const STAGE_H = 834;
@@ -68,10 +73,13 @@ export default class App extends Component {
       drag: null, noAnim: false,
       scale: 1, rev: 0,
       isMobile: typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX,
-      deleteOpen: false, deleteCode: '', deleteError: false
+      deleteOpen: false, deleteCode: '', deleteError: false,
+      authed: spotifyConfigured() && isAuthed(), playerReady: false, premiumError: false
     };
     this.pos = 0; this.angle = 0; this.vel = 0; this.last = 0;
-    this.hasPreview = false;
+    // Spotify playback state (interpolated between Web Playback SDK events).
+    this.spDur = 0; this.spBase = 0; this.spBaseT = 0; this.spPaused = true;
+    this.currentUri = null; this.deviceHasTrack = false; this._curVol = 0.7;
 
     this.tick = this.tick.bind(this);
     this.onDragMove = this.onDragMove.bind(this);
@@ -84,35 +92,27 @@ export default class App extends Component {
   componentDidMount() {
     this.reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-    // Real audio element — the music source's 30s preview streams play through this.
-    const audio = new Audio();
-    audio.preload = 'auto';
-    audio.volume = this.state.volume / 100;
-    audio.addEventListener('ended', () => this.onEnded());
-    audio.addEventListener('loadedmetadata', () => this.bump());
-    this.audio = audio;
-
     this.fit();
     window.addEventListener('resize', this.fit);
 
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);
 
-    // Set the opening track (loads its preview once enriched).
     const first = this.currentTrack();
     this.setState({ labelSongA: first || null });
-    this.loadTrack(first, false);
+    this.currentUri = first && first.uri;
 
-    // Enrich the current playlist first, then the rest of the library.
-    this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
-    this.enrichList(SONGS);
-
-    if (this.state.screen === 'archives') this.enterArchives();
-    if (this.state.screen === 'tracklist' && this.props_.autoplay !== false) {
-      this.playT = setTimeout(() => this.setPlaying(true), 1000);
+    // Spotify: finish any login redirect, then connect the Web Playback SDK.
+    if (spotifyConfigured()) {
+      handleRedirect().then(() => {
+        if (isAuthed()) this.onAuthed();
+        else this.setState({ authed: false });
+      });
     }
 
-    // Subscribe to the shared cloud library for live cross-device sync.
+    if (this.state.screen === 'archives') this.enterArchives();
+
+    // Local-only mode persists to the browser; cloud sync only if configured.
     if (cloudEnabled()) {
       this.unsub = subscribePlaylists(
         (list) => this.ingestCloud(list),
@@ -120,6 +120,34 @@ export default class App extends Component {
       );
     }
   }
+
+  // Once signed in to Spotify: start the player and resolve tracks to Spotify uris.
+  onAuthed() {
+    this.setState({ authed: true });
+    initPlayer({ onReady: (id) => this.onPlayerReady(id), onState: (st) => this.onSpState(st) });
+    this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
+    this.enrichList(SONGS);
+  }
+  onPlayerReady() {
+    this.setState({ playerReady: true });
+  }
+  // Web Playback SDK state → drive the clock (interpolated) and detect track end.
+  onSpState(st) {
+    if (!st) return;
+    if (st.accountError) { this.setState({ premiumError: true }); return; }
+    this.spDur = (st.duration || 0) / 1000;
+    this.spBase = (st.position || 0) / 1000;
+    this.spBaseT = performance.now() / 1000;
+    const wasPaused = this.spPaused;
+    this.spPaused = !!st.paused;
+    // Spotify signals end-of-track as paused at position 0.
+    if (st.paused && (st.position || 0) === 0 && this._nearEnd && !this._ended) {
+      this._ended = true; this._nearEnd = false; this.onEnded(); return;
+    }
+    if (this.state.playing === st.paused) this.setState({ playing: !st.paused });
+    if (wasPaused !== this.spPaused) this.bump();
+  }
+  playable(song) { return !!(this.state.authed && this.state.playerReady && song && song.uri); }
 
   // Ingest the live shared library. The first time the collection is empty we seed
   // it with the built-in defaults so every playlist lives in the cloud (and is
@@ -181,7 +209,7 @@ export default class App extends Component {
     window.removeEventListener('pointerup', this.onShelfUp);
     window.removeEventListener('pointercancel', this.onShelfUp);
     if (this.unsub) this.unsub();
-    if (this.audio) { this.audio.pause(); this.audio.src = ''; }
+    spDisconnect();
   }
 
   bump() { this.setState((s) => ({ rev: s.rev + 1 })); }
@@ -230,77 +258,68 @@ export default class App extends Component {
   }
   onEnriched(song) {
     if (!song) return;
-    // If the now-playing track just got its preview, start the real audio.
+    // If the now-playing track just resolved to a Spotify uri and we want to play, start it.
     const cur = this.currentTrack();
-    if (cur && cur.id === song.id && !this.hasPreview && song.preview) {
-      this.loadTrack(song, this.state.playing);
+    if (cur && cur.id === song.id) {
+      this.currentUri = song.uri;
+      if (this.state.playing && this.playable(song) && !this.deviceHasTrack) this.loadTrack(song, true);
     }
     this.bump();
   }
 
-  // ---------- audio ----------
+  // ---------- playback (Spotify Web Playback SDK) ----------
   loadTrack(song, autoplay) {
-    if (!this.audio) return;
-    this.pos = 0;
-    this.hasPreview = !!(song && song.preview);
-    if (this.hasPreview) {
-      if (this.audio.src !== song.preview) this.audio.src = song.preview;
-      this.audio.currentTime = 0;
-      this.audio.volume = this.state.volume / 100;
-      if (autoplay) this.applyPlay(true);
-    } else {
-      this.audio.removeAttribute('src');
-      this.audio.load && this.audio.load();
-    }
+    this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
+    this.spDur = song ? song.d : 0; this.spPaused = !autoplay;
+    this._ended = false; this._nearEnd = false;
+    this.currentUri = song && song.uri;
+    this.deviceHasTrack = false;
+    if (autoplay) { this.applyPlay(true); this._curVol = this.state.volume / 100; spSetVolume(this._curVol); }
   }
   applyPlay(play) {
-    if (!this.audio) return;
-    if (play && this.hasPreview) {
-      const pr = this.audio.play();
-      // Browsers block autoplay with sound before a user gesture — if so, settle
-      // into a cued, paused state rather than showing "playing" with no sound.
-      if (pr && pr.catch) pr.catch(() => { if (this.state.playing) this.setState({ playing: false }); });
-    } else {
-      this.audio.pause();
-    }
+    const song = this.currentTrack();
+    if (!play) { spPause(); this.spPaused = true; return; }
+    if (!this.playable(song)) { if (this.state.playing) this.setState({ playing: false }); return; }
+    if (!this.deviceHasTrack) { this.deviceHasTrack = true; playUri(song.uri, 0); }
+    else spResume();
+    this.spPaused = false; this.spBaseT = performance.now() / 1000;
   }
   setPlaying(play) {
     this.setState({ playing: play });
     this.applyPlay(play);
+    if (play) { this._curVol = this.state.volume / 100; spSetVolume(this._curVol); }
   }
 
-  // Ramp audio volume from its current level to `to` over `ms`.
-  fadeAudio(to, ms, done) {
-    if (!this.audio) { if (done) done(); return; }
+  // Ramp the player volume from its current level to `toFrac` over `ms`.
+  fadeAudio(toFrac, ms, done) {
     cancelAnimationFrame(this._fadeRaf);
-    const from = this.audio.volume;
+    const from = this._curVol != null ? this._curVol : this.state.volume / 100;
     const start = performance.now();
     const step = (t) => {
       const k = ms <= 0 ? 1 : Math.min(1, (t - start) / ms);
-      try { this.audio.volume = Math.max(0, Math.min(1, from + (to - from) * k)); } catch (e) { /* noop */ }
+      const v = Math.max(0, Math.min(1, from + (toFrac - from) * k));
+      this._curVol = v; spSetVolume(v);
       if (k < 1) this._fadeRaf = requestAnimationFrame(step);
       else if (done) done();
     };
     this._fadeRaf = requestAnimationFrame(step);
   }
-  // Resume the current track and fade the sound in.
   fadeInAndPlay() {
     const tr = this.currentTrack();
     if (!tr) return;
     this.setState({ playing: true });
-    if (this.hasPreview && this.audio) {
-      try { this.audio.volume = 0; } catch (e) { /* noop */ }
-      const pr = this.audio.play();
-      if (pr && pr.catch) pr.catch(() => this.setState({ playing: false }));
-      this.fadeAudio(this.state.volume / 100, 650);
-    }
+    if (!this.playable(tr)) return;
+    this._curVol = 0; spSetVolume(0);
+    this.applyPlay(true);
+    this.fadeAudio(this.state.volume / 100, 650);
   }
-  // Fade the sound out, then pause (used when leaving the tracklist).
   fadeOutAndPause() {
     this._wasPlaying = this.state.playing;
     this.setState({ playing: false });
-    if (this.hasPreview && this.audio && !this.audio.paused) {
-      this.fadeAudio(0, 650, () => { try { this.audio.pause(); this.audio.volume = this.state.volume / 100; } catch (e) { /* noop */ } });
+    if (this.playable(this.currentTrack()) && !this.spPaused) {
+      this.fadeAudio(0, 650, () => { spPause(); this.spPaused = true; this._curVol = this.state.volume / 100; });
+    } else {
+      spPause(); this.spPaused = true;
     }
   }
 
@@ -315,7 +334,7 @@ export default class App extends Component {
   }
   effDur() {
     const tr = this.currentTrack();
-    if (this.hasPreview && this.audio && this.audio.duration && isFinite(this.audio.duration)) return this.audio.duration;
+    if (this.state.authed && this.spDur) return this.spDur;
     return tr ? tr.d : 0;
   }
 
@@ -332,16 +351,16 @@ export default class App extends Component {
     }
 
     const tr = this.currentTrack();
-    const usingAudio = this.hasPreview && this.audio && !this.audio.paused && !this.audio.ended;
-    if (usingAudio) {
-      this.pos = this.audio.currentTime;
-    } else if (s.playing && !this.hasPreview && tr) {
-      // Fallback simulated clock when no preview is available for this track.
-      this.pos += dt;
-      if (this.pos >= tr.d) this.onEnded();
+    const dur = this.effDur();
+    if (this.playable(tr)) {
+      if (!this.spPaused) {
+        this.pos = Math.min(dur || this.pos, this.spBase + (performance.now() / 1000 - this.spBaseT));
+        if (dur && this.pos >= dur - 1.2) this._nearEnd = true;
+      } else {
+        this.pos = this.spBase;
+      }
     }
 
-    const dur = this.effDur();
     const frac = dur ? Math.min(1, this.pos / dur) : 0;
     if (this.ringEl) this.ringEl.style.strokeDashoffset = (RING_C * (1 - frac)).toFixed(1);
     if (this.knobEl) this.knobEl.style.transform = 'rotate(' + (frac * 360).toFixed(2) + 'deg)';
@@ -366,7 +385,11 @@ export default class App extends Component {
 
   onEnded() {
     const s = this.state, n = this.currentPl().songs.length;
-    if (s.repeat === 'one') { this.pos = 0; if (this.audio && this.hasPreview) { this.audio.currentTime = 0; this.audio.play().catch(() => {}); } return; }
+    if (s.repeat === 'one') {
+      this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000; this._ended = false; this._nearEnd = false;
+      if (this.playable(this.currentTrack())) { playUri(this.currentUri, 0); this.spPaused = false; }
+      return;
+    }
     let nx;
     if (s.shuffle && n > 1) { do { nx = Math.floor(Math.random() * n); } while (nx === s.trackIdx); }
     else nx = s.trackIdx + 1;
@@ -384,7 +407,11 @@ export default class App extends Component {
     this.setTrack(i);
   }
   prevTrack() {
-    if (this.pos > 3) { this.pos = 0; if (this.audio && this.hasPreview) this.audio.currentTime = 0; this.setState({ sec: 0 }); return; }
+    if (this.pos > 3) {
+      this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
+      if (this.playable(this.currentTrack())) spSeek(0);
+      this.setState({ sec: 0 }); return;
+    }
     const n = this.currentPl().songs.length;
     this.setTrack((this.state.trackIdx - 1 + n) % n);
   }
@@ -633,7 +660,8 @@ export default class App extends Component {
       onSeek: (e) => {
         const dur = this.effDur(); if (!dur) return;
         this.pos = (Number(e.target.value) / 1000) * dur;
-        if (this.audio && this.hasPreview) this.audio.currentTime = this.pos;
+        this.spBase = this.pos; this.spBaseT = performance.now() / 1000;
+        if (this.playable(this.currentTrack())) spSeek(this.pos * 1000);
         this.setState({ sec: Math.floor(this.pos) });
       },
       seekStart: () => { this.seeking = true; },
@@ -641,15 +669,17 @@ export default class App extends Component {
       onVolume: (e) => {
         cancelAnimationFrame(this._fadeRaf);
         const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-        if (this.audio) this.audio.volume = v / 100;
+        this._curVol = v / 100; spSetVolume(v / 100);
         this.setState(v > 0 ? { volume: v, lastVolume: v } : { volume: 0 });
       },
       toggleMute: () => {
         cancelAnimationFrame(this._fadeRaf);
         const s = this.state; const nv = s.volume > 0 ? 0 : (s.lastVolume || 70);
-        if (this.audio) this.audio.volume = nv / 100;
+        this._curVol = nv / 100; spSetVolume(nv / 100);
         this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
       },
+      spotifyLogin: () => spLogin(),
+      spotifyLogout: () => { spLogout(); spDisconnect(); this.setState({ authed: false, playerReady: false, playing: false }); },
       onCreator: (e) => this.setDraft({ creator: String(e.target.value).slice(0, 40) }),
       shelfDown: (e) => this.shelfDown(e),
       onShelfWheel: (e) => this.onShelfWheel(e),
@@ -789,6 +819,9 @@ export default class App extends Component {
 
     return Object.assign({}, h, {
       refs,
+      authed: s.authed, playerReady: s.playerReady, premiumError: s.premiumError,
+      spotifyConfigured: spotifyConfigured(),
+      needsConnect: spotifyConfigured() && !s.authed,
       acc: col.acc, accInk: col.btnInk,
       accGlow: rgba(col.acc, (isWhiteAcc ? 0.05 : 0.08) + (isWhiteAcc ? 0.08 : 0.17) * vol),
       navX: s.screen === 'archives' ? 0 : s.screen === 'tracklist' ? 128 : 256,
@@ -892,6 +925,7 @@ export default class App extends Component {
     if (this.state.isMobile) {
       return (<>
         <MobileShell v={v} />
+        <ConnectSpotify v={v} />
         <DeleteModal v={v} />
       </>);
     }
@@ -911,6 +945,7 @@ export default class App extends Component {
           </div>
         </div>
       </div>
+      <ConnectSpotify v={v} />
       <DeleteModal v={v} />
     </>);
   }
