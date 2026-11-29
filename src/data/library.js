@@ -104,4 +104,4 @@ export const SEED = [
   { id: 'p10', title: 'NIGHT SHIFT', desc: '2 a.m. and still going.', color: 'black', font: 'mono', size: 'M', thick: 56, songs: ['s22', 's30', 's04', 's34', 's31', 's24'] }
 ];
 
-export const EMPTY_DRAFT = { title: '', desc: '', songs: [], color: 'neon', font: 'condensed', size: 'M', thick: 64 };
+export const EMPTY_DRAFT = { title: '', creator: '', desc: '', songs: [], color: 'neon', font: 'condensed', size: 'M', thick: 64 };

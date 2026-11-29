@@ -83,6 +83,7 @@ export default class App extends Component {
 
   componentWillUnmount() {
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this._fadeRaf);
     [this.playT, this.selT, this.wheelT, this.searchT].forEach((t) => clearTimeout(t));
     window.removeEventListener('resize', this.fit);
     window.removeEventListener('pointermove', this.onDragMove);
@@ -148,6 +149,41 @@ export default class App extends Component {
   setPlaying(play) {
     this.setState({ playing: play });
     this.applyPlay(play);
+  }
+
+  // Ramp audio volume from its current level to `to` over `ms`.
+  fadeAudio(to, ms, done) {
+    if (!this.audio) { if (done) done(); return; }
+    cancelAnimationFrame(this._fadeRaf);
+    const from = this.audio.volume;
+    const start = performance.now();
+    const step = (t) => {
+      const k = ms <= 0 ? 1 : Math.min(1, (t - start) / ms);
+      try { this.audio.volume = Math.max(0, Math.min(1, from + (to - from) * k)); } catch (e) { /* noop */ }
+      if (k < 1) this._fadeRaf = requestAnimationFrame(step);
+      else if (done) done();
+    };
+    this._fadeRaf = requestAnimationFrame(step);
+  }
+  // Resume the current track and fade the sound in.
+  fadeInAndPlay() {
+    const tr = this.currentTrack();
+    if (!tr) return;
+    this.setState({ playing: true });
+    if (this.hasPreview && this.audio) {
+      try { this.audio.volume = 0; } catch (e) { /* noop */ }
+      const pr = this.audio.play();
+      if (pr && pr.catch) pr.catch(() => this.setState({ playing: false }));
+      this.fadeAudio(this.state.volume / 100, 650);
+    }
+  }
+  // Fade the sound out, then pause (used when leaving the tracklist).
+  fadeOutAndPause() {
+    this._wasPlaying = this.state.playing;
+    this.setState({ playing: false });
+    if (this.hasPreview && this.audio && !this.audio.paused) {
+      this.fadeAudio(0, 650, () => { try { this.audio.pause(); this.audio.volume = this.state.volume / 100; } catch (e) { /* noop */ } });
+    }
   }
 
   currentPl() {
@@ -241,8 +277,13 @@ export default class App extends Component {
 
   go(screen) {
     if (screen === this.state.screen) return;
+    const leavingTracklist = this.state.screen === 'tracklist' && screen !== 'tracklist';
+    const enteringTracklist = screen === 'tracklist';
     this.setState({ screen, query: '' });
     if (screen === 'archives') this.enterArchives();
+    // Leaving the tracklist fades the song out; returning fades it back in.
+    if (leavingTracklist) this.fadeOutAndPause();
+    else if (enteringTracklist && this._wasPlaying !== false) this.fadeInAndPlay();
   }
 
   // ---------- Archives shelf carousel ----------
@@ -333,9 +374,10 @@ export default class App extends Component {
   openSelected() {
     const p = this.state.playlists[this.state.sel]; if (!p) return;
     clearTimeout(this.playT);
-    this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1 });
+    // Choosing a disc starts its first song on repeat.
+    this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1, repeat: 'one' });
     this.enrichList(p.songs.map((id) => SONG[id]));
-    this.playT = setTimeout(() => this.setPlaying(true), 1000);
+    this.playT = setTimeout(() => this.fadeInAndPlay(), 1000);
   }
 
   // ---------- new playlist draft ----------
@@ -404,7 +446,7 @@ export default class App extends Component {
   save() {
     const d = this.state.draft;
     if (!d.title.trim() || !d.songs.length) return;
-    const p = { id: 'u' + Date.now(), title: d.title.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, songs: d.songs.slice() };
+    const p = { id: 'u' + Date.now(), title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, songs: d.songs.slice() };
     const playlists = this.state.playlists.concat([p]);
     this.setState({ playlists, draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
     this.enterArchives(playlists.length - 1, playlists);
@@ -430,15 +472,18 @@ export default class App extends Component {
       seekStart: () => { this.seeking = true; },
       seekEnd: () => { this.seeking = false; },
       onVolume: (e) => {
+        cancelAnimationFrame(this._fadeRaf);
         const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
         if (this.audio) this.audio.volume = v / 100;
         this.setState(v > 0 ? { volume: v, lastVolume: v } : { volume: 0 });
       },
       toggleMute: () => {
+        cancelAnimationFrame(this._fadeRaf);
         const s = this.state; const nv = s.volume > 0 ? 0 : (s.lastVolume || 70);
         if (this.audio) this.audio.volume = nv / 100;
         this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
       },
+      onCreator: (e) => this.setDraft({ creator: String(e.target.value).slice(0, 40) }),
       shelfDown: (e) => this.shelfDown(e),
       onShelfWheel: (e) => this.onShelfWheel(e),
       shelfPrev: () => this.stepShelf(-1),
@@ -581,6 +626,8 @@ export default class App extends Component {
       plTitle: pl.title,
       titleSize: titleFs(pl.title),
       plArtists: artists.slice(0, 4).join(', ') + (artists.length > 4 ? ' + ' + (artists.length - 4) + ' more' : ''),
+      plDesc: (pl.desc && pl.desc.trim()) ? pl.desc : (artists.slice(0, 4).join(', ') + (artists.length > 4 ? ' + ' + (artists.length - 4) + ' more' : '')),
+      plCreator: pl.creator && pl.creator.trim() ? pl.creator.trim() : '',
       rows,
       eqState: s.playing ? '' : 'is-paused',
       curNum: (idx + 1) + '.', curSong: tr, curTitle: tr ? tr.t : '', curArtist: tr ? tr.ar : '',
@@ -641,7 +688,7 @@ export default class App extends Component {
       sizeX: (SIZES.indexOf(dz) * 100) + '%',
       draftThick: thick,
       thickTrack: 'linear-gradient(90deg, ' + dc.btn + ' 0 ' + thickPct + '%, #2C2C2E ' + thickPct + '% 100%)',
-      draftTitle: d.title, draftDesc: d.desc,
+      draftTitle: d.title, draftCreator: d.creator, draftDesc: d.desc,
       draftFontCss: df.css, draftFontW: df.weight, draftTrack: df.track, draftCase: df.upper ? 'uppercase' : 'none',
       draftMeta: n + ' SONGS · ' + totalMin(d.songs) + ' MIN',
       query: s.query, hasQuery: q.length > 0, results, searching: s.searching,

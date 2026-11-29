@@ -89,7 +89,11 @@ export default function NewPlaylistScreen({ v }) {
           <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>TITLE</span>
           <input className="field field-line" type="text" value={v.draftTitle} onChange={v.onTitle} placeholder="Untitled playlist" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '60px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: v.draftFontCss, fontWeight: v.draftFontW, fontSize: '40px', letterSpacing: v.draftTrack, textTransform: v.draftCase, color: '#F2F2F2', transition: 'border-color .3s' }} />
         </label>
-        <label className="a-up" style={{ marginTop: '20px', display: 'block', animationDelay: '.05s' }}>
+        <label className="a-up" style={{ marginTop: '18px', display: 'block', animationDelay: '.03s' }}>
+          <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>CREATOR</span>
+          <input className="field field-line" type="text" value={v.draftCreator} onChange={v.onCreator} placeholder="Your name" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '42px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'inherit', fontWeight: 500, fontSize: '18px', color: '#F2F2F2', transition: 'border-color .3s' }} />
+        </label>
+        <label className="a-up" style={{ marginTop: '18px', display: 'block', animationDelay: '.05s' }}>
           <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>DESCRIPTION</span>
           <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '64px', boxSizing: 'border-box', border: 0, borderRadius: '10px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none', transition: 'box-shadow .3s' }} />
         </label>
