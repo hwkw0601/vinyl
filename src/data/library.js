@@ -92,16 +92,16 @@ export const SONG = {};
 SONGS.forEach((x) => { SONG[x.id] = x; });
 
 export const SEED = [
-  { id: 'p2', title: 'Sunday Soft', desc: 'Slow coffee, open windows, nowhere to be.', color: 'lilac', font: 'serif', size: 'M', thick: 58, songs: ['s19', 's29', 's40', 's32', 's26', 's07'] },
-  { id: 'p3', title: 'SEOUL SUMMER', desc: 'Han river picnics and convenience-store ice cream.', color: 'pink', font: 'heavy', size: 'M', thick: 72, songs: ['s10', 's13', 's14', 's11', 's12', 's39', 's45', 's15'] },
-  { id: 'p4', title: 'DEEP FOCUS', desc: 'Head down, headphones on.', color: 'white', font: 'mono', size: 'S', thick: 46, songs: ['s22', 's23', 's25', 's31', 's34', 's24'] },
-  { id: 'p5', title: 'Afterglow', desc: 'Golden hour, every hour.', color: 'orange', font: 'display', size: 'M', thick: 64, songs: ['s01', 's02', 's03', 's33', 's27', 's28'] },
-  { id: 'p1', title: 'MIDNIGHT DRIVE', desc: 'Windows down, city lights, no destination.', color: 'yellow', font: 'condensed', size: 'L', thick: 88, songs: ['s04', 's05', 's30', 's38', 's37', 's08', 's35', 's24'] },
-  { id: 'p6', title: 'BLUE HOUR', desc: 'For the walk home after a long day.', color: 'blue', font: 'grotesk', size: 'M', thick: 60, songs: ['s21', 's18', 's17', 's42', 's43', 's35'] },
-  { id: 'p7', title: 'GREEN LIGHT', desc: 'Pre-game. Volume up.', color: 'neon', font: 'condensed', size: 'M', thick: 52, songs: ['s36', 's44', 's45', 's27', 's25'] },
-  { id: 'p8', title: 'Rainy Window', desc: 'Grey skies, warm socks.', color: 'aqua', font: 'serif', size: 'L', thick: 80, songs: ['s37', 's41', 's43', 's19', 's15'] },
-  { id: 'p9', title: 'CHERRY POP', desc: 'Sugar rush in three minutes or less.', color: 'red', font: 'heavy', size: 'L', thick: 70, songs: ['s44', 's36', 's14', 's12', 's20'] },
-  { id: 'p10', title: 'NIGHT SHIFT', desc: '2 a.m. and still going.', color: 'black', font: 'mono', size: 'M', thick: 56, songs: ['s22', 's30', 's04', 's34', 's31', 's24'] }
+  { id: 'p2', title: 'Sunday Soft', creator: 'Mina Park', desc: 'Slow coffee, open windows, nowhere to be.', color: 'lilac', font: 'serif', size: 'M', thick: 58, songs: ['s19', 's29', 's40', 's32', 's26', 's07'] },
+  { id: 'p3', title: 'SEOUL SUMMER', creator: 'Jae', desc: 'Han river picnics and convenience-store ice cream.', color: 'pink', font: 'heavy', size: 'M', thick: 72, songs: ['s10', 's13', 's14', 's11', 's12', 's39', 's45', 's15'] },
+  { id: 'p4', title: 'DEEP FOCUS', creator: 'The Archive', desc: 'Head down, headphones on.', color: 'white', font: 'mono', size: 'S', thick: 46, songs: ['s22', 's23', 's25', 's31', 's34', 's24'] },
+  { id: 'p5', title: 'Afterglow', creator: 'Lena R.', desc: 'Golden hour, every hour.', color: 'orange', font: 'display', size: 'M', thick: 64, songs: ['s01', 's02', 's03', 's33', 's27', 's28'] },
+  { id: 'p1', title: 'MIDNIGHT DRIVE', creator: 'Noah Kim', desc: 'Windows down, city lights, no destination.', color: 'yellow', font: 'condensed', size: 'L', thick: 88, songs: ['s04', 's05', 's30', 's38', 's37', 's08', 's35', 's24'] },
+  { id: 'p6', title: 'BLUE HOUR', creator: 'sol', desc: 'For the walk home after a long day.', color: 'blue', font: 'grotesk', size: 'M', thick: 60, songs: ['s21', 's18', 's17', 's42', 's43', 's35'] },
+  { id: 'p7', title: 'GREEN LIGHT', creator: 'DJ Volt', desc: 'Pre-game. Volume up.', color: 'neon', font: 'condensed', size: 'M', thick: 52, songs: ['s36', 's44', 's45', 's27', 's25'] },
+  { id: 'p8', title: 'Rainy Window', creator: 'Aya', desc: 'Grey skies, warm socks.', color: 'aqua', font: 'serif', size: 'L', thick: 80, songs: ['s37', 's41', 's43', 's19', 's15'] },
+  { id: 'p9', title: 'CHERRY POP', creator: 'Bubblegum Club', desc: 'Sugar rush in three minutes or less.', color: 'red', font: 'heavy', size: 'L', thick: 70, songs: ['s44', 's36', 's14', 's12', 's20'] },
+  { id: 'p10', title: 'NIGHT SHIFT', creator: 'graveyard', desc: '2 a.m. and still going.', color: 'black', font: 'mono', size: 'M', thick: 56, songs: ['s22', 's30', 's04', 's34', 's31', 's24'] }
 ];
 
 export const EMPTY_DRAFT = { title: '', creator: '', desc: '', songs: [], color: 'neon', font: 'condensed', size: 'M', thick: 64 };
