@@ -5,7 +5,8 @@
 // runs without sync (built-in playlists only).
 import { initializeApp } from 'firebase/app';
 import {
-  getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp
+  getFirestore, collection, doc, addDoc, setDoc, deleteDoc,
+  onSnapshot, query, orderBy, serverTimestamp
 } from 'firebase/firestore';
 
 const cfg = {
@@ -29,10 +30,10 @@ if (cloudEnabled()) {
   }
 }
 
-// Live subscription to the shared playlists, oldest first. Returns an unsubscribe fn.
+// Live subscription to the shared playlists, in display order. Returns an unsubscribe fn.
 export function subscribePlaylists(onData, onError) {
   if (!db) return () => {};
-  const q = query(collection(db, 'playlists'), orderBy('createdAt', 'asc'));
+  const q = query(collection(db, 'playlists'), orderBy('order', 'asc'));
   return onSnapshot(
     q,
     (snap) => {
@@ -44,8 +45,20 @@ export function subscribePlaylists(onData, onError) {
   );
 }
 
-// Add a playlist to the shared library (songs are embedded so any device can play it).
+// Add a user playlist to the shared library (songs are embedded so any device can play it).
 export function addPlaylist(playlist) {
   if (!db) return Promise.reject(new Error('cloud disabled'));
   return addDoc(collection(db, 'playlists'), Object.assign({}, playlist, { createdAt: serverTimestamp() }));
+}
+
+// Write a playlist at a fixed id (used to seed the built-in defaults once).
+export function setPlaylist(id, playlist) {
+  if (!db) return Promise.reject(new Error('cloud disabled'));
+  return setDoc(doc(db, 'playlists', id), Object.assign({}, playlist, { createdAt: serverTimestamp() }));
+}
+
+// Permanently remove a playlist from the shared library (syncs to all devices).
+export function deletePlaylist(id) {
+  if (!db) return Promise.reject(new Error('cloud disabled'));
+  return deleteDoc(doc(db, 'playlists', id));
 }

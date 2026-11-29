@@ -8,12 +8,13 @@ import {
 } from './lib/art.js';
 import { enrichSong, searchTracks } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
-import { cloudEnabled, subscribePlaylists, addPlaylist } from './lib/cloud.js';
+import { cloudEnabled, subscribePlaylists, addPlaylist, setPlaylist, deletePlaylist } from './lib/cloud.js';
 import Nav from './components/Nav.jsx';
 import TracklistScreen from './components/TracklistScreen.jsx';
 import ArchivesScreen from './components/ArchivesScreen.jsx';
 import NewPlaylistScreen from './components/NewPlaylistScreen.jsx';
 import MobileShell from './components/mobile/MobileShell.jsx';
+import DeleteModal from './components/DeleteModal.jsx';
 
 const STAGE_W = 1194;
 const STAGE_H = 834;
@@ -24,8 +25,9 @@ const BASE_IDS = new Set(SONGS.map((s) => s.id));
 
 // Register an externally-sourced (iTunes) track so downstream SONG[id] lookups work.
 function registerSong(track) { if (track && !SONG[track.id]) SONG[track.id] = track; }
-// A fresh copy of the built-in playlists (always shown, not stored in the cloud).
-function seedClones() { return SEED.map((x) => Object.assign({}, x, { songs: x.songs.slice() })); }
+// A fresh copy of the built-in playlists. Every current playlist uses passcode 000000.
+const DEFAULT_PASSCODE = '000000';
+function seedClones() { return SEED.map((x, i) => Object.assign({}, x, { songs: x.songs.slice(), passcode: DEFAULT_PASSCODE, order: i })); }
 
 export default class App extends Component {
   constructor(props) {
@@ -65,7 +67,8 @@ export default class App extends Component {
       query: '', searchResults: [], searching: false,
       drag: null, noAnim: false,
       scale: 1, rev: 0,
-      isMobile: typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX
+      isMobile: typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX,
+      deleteOpen: false, deleteCode: '', deleteError: false
     };
     this.pos = 0; this.angle = 0; this.vel = 0; this.last = 0;
     this.hasPreview = false;
@@ -118,20 +121,40 @@ export default class App extends Component {
     }
   }
 
-  // Merge the live shared playlists after the built-in ones, registering their
-  // embedded song data so any device can render and play them.
+  // Ingest the live shared library. The first time the collection is empty we seed
+  // it with the built-in defaults so every playlist lives in the cloud (and is
+  // therefore deletable + synced). Song entries may be plain ids (built-in tracks,
+  // resolved everywhere) or full objects (iTunes tracks, registered on ingest).
   ingestCloud(list) {
+    if (!list.length) { this.seedCloud(); return; } // keep showing local seeds until the write lands
     const cloud = list.map((doc) => {
-      (doc.songs || []).forEach((s) => { if (s && s.id) registerSong(s); });
+      const songs = [];
+      (doc.songs || []).forEach((s) => {
+        if (typeof s === 'string') { songs.push(s); }
+        else if (s && s.id) { registerSong(s); songs.push(s.id); }
+      });
       return {
         id: doc._docId,
         title: doc.title || 'Untitled', creator: doc.creator || '', desc: doc.desc || '',
         color: doc.color || 'neon', font: doc.font || 'condensed', size: doc.size || 'M',
-        thick: doc.thick || 64, shared: true,
-        songs: (doc.songs || []).map((s) => s && s.id).filter(Boolean)
+        thick: doc.thick || 64, passcode: doc.passcode || DEFAULT_PASSCODE, shared: true, songs
       };
     });
-    this.setState({ playlists: seedClones().concat(cloud) });
+    const curExists = cloud.some((p) => p.id === this.state.currentId);
+    this.setState(Object.assign({ playlists: cloud }, curExists ? {} : (cloud[0] ? { currentId: cloud[0].id, trackIdx: 0 } : {})));
+  }
+
+  // Write the built-in defaults into Firestore once, at fixed ids (idempotent).
+  seedCloud() {
+    if (this._seeded || !cloudEnabled()) return;
+    this._seeded = true;
+    SEED.forEach((p, i) => {
+      setPlaylist(p.id, {
+        title: p.title, creator: p.creator || '', desc: p.desc || '',
+        color: p.color, font: p.font, size: p.size, thick: p.thick,
+        passcode: DEFAULT_PASSCODE, order: i, songs: p.songs.slice()
+      }).catch(() => { this._seeded = false; });
+    });
   }
 
   componentDidUpdate(prevProps, prev) {
@@ -551,7 +574,7 @@ export default class App extends Component {
         art: s.art || null, external: !!s.external, enriched: true
       };
     });
-    const meta = { title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick };
+    const meta = { title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, passcode: DEFAULT_PASSCODE, order: Date.now() };
 
     const resetAndGo = () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
 
@@ -572,6 +595,28 @@ export default class App extends Component {
     const playlists = this.state.playlists.concat([p]);
     this.setState({ playlists, draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
     this.enterArchives(playlists.length - 1, playlists);
+  }
+
+  // ---------- delete current playlist (passcode-gated) ----------
+  openDelete() { this.setState({ deleteOpen: true, deleteCode: '', deleteError: false }); }
+  closeDelete() { this.setState({ deleteOpen: false, deleteCode: '', deleteError: false }); }
+  onDeleteCode(val) {
+    const code = String(val || '').replace(/\D/g, '').slice(0, 6);
+    this.setState({ deleteCode: code, deleteError: false });
+  }
+  confirmDelete() {
+    const pl = this.currentPl(); if (!pl) return;
+    if (String(this.state.deleteCode) !== String(pl.passcode || DEFAULT_PASSCODE)) {
+      this.setState({ deleteError: true });
+      return;
+    }
+    // Remove from the shared library (syncs the deletion to everyone).
+    if (cloudEnabled() && pl.id) deletePlaylist(pl.id).catch(() => {});
+    const playlists = this.state.playlists.filter((p) => p.id !== pl.id);
+    const nextId = playlists.length ? playlists[0].id : null;
+    this.setState({ playlists, deleteOpen: false, deleteCode: '', deleteError: false, screen: 'archives', sel: -1 });
+    if (nextId) this.setTrack(0, { currentId: nextId, playing: false });
+    this.enterArchives(0, playlists);
   }
 
   handlers() {
@@ -617,7 +662,11 @@ export default class App extends Component {
       onQuery: (e) => { const q = e.target.value; this.setState({ query: q }); this.runSearch(q); },
       clearQuery: () => { this.setState({ query: '', searchResults: [], searching: false }); this.searchToken = (this.searchToken || 0) + 1; },
       save: () => this.save(),
-      resetDraft: () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [] })
+      resetDraft: () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [] }),
+      openDelete: () => this.openDelete(),
+      closeDelete: () => this.closeDelete(),
+      onDeleteCode: (e) => this.onDeleteCode(e.target.value),
+      confirmDelete: () => this.confirmDelete()
     };
     return this._h;
   }
@@ -770,6 +819,8 @@ export default class App extends Component {
       repeatAria: s.repeat === 'off' ? 'Repeat off' : s.repeat === 'all' ? 'Repeat all' : 'Repeat one',
       repeatColor: s.repeat !== 'off' ? col.acc : '#8E8E93', repeatOne: s.repeat === 'one',
       timeNow: fmt(s.sec), timeTotal: fmt(dur), progressFrac: frac,
+      deleteOpen: s.deleteOpen, deleteCode: s.deleteCode, deleteError: s.deleteError,
+      deleteTitle: pl.title, deleteValid: String(s.deleteCode).length === 6,
 
       pvOp: selPl ? 1 : 0, pvScale: selPl ? 1 : 0.8,
       pvSong: selPl ? SONG[selPl.songs[0]] : null,
@@ -838,8 +889,13 @@ export default class App extends Component {
 
   render() {
     const v = this.computed();
-    if (this.state.isMobile) return <MobileShell v={v} />;
-    return (
+    if (this.state.isMobile) {
+      return (<>
+        <MobileShell v={v} />
+        <DeleteModal v={v} />
+      </>);
+    }
+    return (<>
       <div className="viewport">
         <div className="stage" style={{ transform: `scale(${this.state.scale})` }}>
           <div style={{
@@ -855,6 +911,7 @@ export default class App extends Component {
           </div>
         </div>
       </div>
-    );
+      <DeleteModal v={v} />
+    </>);
   }
 }

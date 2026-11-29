@@ -77,6 +77,7 @@ export default function TracklistScreen({ v }) {
             </li>
           ))}
         </ol>
+        <button className="btn" onClick={v.openDelete} style={{ marginTop: '10px', alignSelf: 'flex-start', fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', textTransform: 'uppercase', color: v.acc, textDecoration: 'underline', textUnderlineOffset: '3px', transition: 'color .6s' }}>Delete Playlist</button>
       </div>
 
       {/* Player bar */}

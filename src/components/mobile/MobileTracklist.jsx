@@ -86,6 +86,9 @@ export default function MobileTracklist({ v }) {
           </li>
         ))}
       </ol>
+      <div style={{ marginTop: '14px', textAlign: 'center' }}>
+        <button className="btn" onClick={v.openDelete} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', textTransform: 'uppercase', color: v.acc, textDecoration: 'underline', textUnderlineOffset: '3px' }}>Delete Playlist</button>
+      </div>
     </div>
   );
 }
