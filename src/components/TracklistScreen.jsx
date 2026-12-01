@@ -1,4 +1,5 @@
 import { coverBg } from '../lib/art.js';
+import Lyrics from './Lyrics.jsx';
 
 export default function TracklistScreen({ v }) {
   return (
@@ -55,7 +56,13 @@ export default function TracklistScreen({ v }) {
         <h1 className="a-up" style={{ margin: 0, fontFamily: "'Inter', -apple-system, sans-serif", fontWeight: 700, fontSize: v.titleSize + 'px', lineHeight: '.93', letterSpacing: '-0.03em', textTransform: 'uppercase', color: '#EDEDED', overflowWrap: 'anywhere', animationDelay: '.08s' }}>{v.plTitle}</h1>
         {v.plDesc && <p className="a-up" style={{ margin: '16px 0 0', fontSize: '13px', lineHeight: '1.55', fontWeight: 400, letterSpacing: '.01em', color: '#8E8E93', animationDelay: '.16s' }}>{v.plDesc}</p>}
         {v.plCreator && <p className="a-up" style={{ margin: (v.plDesc ? '4px' : '16px') + ' 0 0', fontSize: '13px', lineHeight: '1.55', fontWeight: 400, letterSpacing: '.01em', color: '#8E8E93', animationDelay: '.19s' }}>By {v.plCreator}</p>}
-        <div className="a-up" style={{ marginTop: '30px', paddingLeft: '4px', fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.acc, transition: 'color .6s', animationDelay: '.22s' }}>TRACKLIST</div>
+        <div className="a-up" style={{ marginTop: '30px', paddingLeft: '4px', display: 'flex', gap: '20px', animationDelay: '.22s' }}>
+          <button className="btn" onClick={() => { if (v.showLyrics) v.toggleLyrics(); }} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.showLyrics ? '#6E6E73' : v.acc, transition: 'color .3s' }}>TRACKLIST</button>
+          <button className="btn" onClick={() => { if (!v.showLyrics) v.toggleLyrics(); }} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.showLyrics ? v.acc : '#6E6E73', transition: 'color .3s' }}>LYRICS</button>
+        </div>
+        {v.showLyrics ? (
+          <div style={{ flex: 1, minHeight: 0, marginTop: '10px' }}><Lyrics v={v} /></div>
+        ) : (
         <ol className="scroll-y" style={{ listStyle: 'none', margin: '10px 0 0', padding: '0 0 12px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {v.rows.map((row) => (
             <li key={row.id} className="a-row" style={{ animationDelay: row.delay }}>
@@ -77,6 +84,7 @@ export default function TracklistScreen({ v }) {
             </li>
           ))}
         </ol>
+        )}
         <button className="btn" onClick={v.openDelete} style={{ marginTop: '10px', alignSelf: 'flex-start', fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', textTransform: 'uppercase', color: v.acc, textDecoration: 'underline', textUnderlineOffset: '3px', transition: 'color .6s' }}>Delete Playlist</button>
       </div>
 

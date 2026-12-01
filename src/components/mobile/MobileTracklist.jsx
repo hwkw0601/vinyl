@@ -1,4 +1,5 @@
 import { coverBg } from '../../lib/art.js';
+import Lyrics from '../Lyrics.jsx';
 
 export default function MobileTracklist({ v }) {
   return (
@@ -66,7 +67,13 @@ export default function MobileTracklist({ v }) {
       </div>
 
       {/* Tracklist */}
-      <div style={{ marginTop: '22px', fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.acc }}>TRACKLIST</div>
+      <div style={{ marginTop: '22px', display: 'flex', justifyContent: 'center', gap: '22px' }}>
+        <button className="btn" onClick={() => { if (v.showLyrics) v.toggleLyrics(); }} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.showLyrics ? '#6E6E73' : v.acc, transition: 'color .3s' }}>TRACKLIST</button>
+        <button className="btn" onClick={() => { if (!v.showLyrics) v.toggleLyrics(); }} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', color: v.showLyrics ? v.acc : '#6E6E73', transition: 'color .3s' }}>LYRICS</button>
+      </div>
+      {v.showLyrics ? (
+        <div style={{ height: '58vh', marginTop: '10px' }}><Lyrics v={v} size="mobile" /></div>
+      ) : (
       <ol style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>
         {v.rows.map((row) => (
           <li key={row.id}>
@@ -86,6 +93,7 @@ export default function MobileTracklist({ v }) {
           </li>
         ))}
       </ol>
+      )}
       <div style={{ marginTop: '14px', textAlign: 'center' }}>
         <button className="btn" onClick={v.openDelete} style={{ fontSize: '12px', fontWeight: 500, letterSpacing: '.02em', textTransform: 'uppercase', color: v.acc, textDecoration: 'underline', textUnderlineOffset: '3px' }}>Delete Playlist</button>
       </div>

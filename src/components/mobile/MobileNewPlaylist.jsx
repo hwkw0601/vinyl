@@ -154,7 +154,7 @@ export default function MobileNewPlaylist({ v }) {
       {/* Passcode (required to delete this playlist later) */}
       <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '10px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93', flexShrink: 0 }}>PASSCODE</span>
-        <input className="field" type="text" inputMode="numeric" value={v.draftPasscode} onChange={v.onPasscode} placeholder="000000" autoComplete="off" style={{ width: '90px', flexShrink: 0, height: '34px', boxSizing: 'border-box', border: 0, borderRadius: '8px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)', padding: '0 10px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 600, fontSize: '14px', letterSpacing: '.2em', color: '#F2F2F2' }} />
+        <input className="field" type="text" inputMode="numeric" value={v.draftPasscode} onChange={v.onPasscode} placeholder="000000" autoComplete="off" style={{ width: '84px', flexShrink: 0, height: '30px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #3A3A3C', background: 'transparent', padding: '0 2px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 600, fontSize: '15px', letterSpacing: '.25em', color: '#F2F2F2' }} />
         <span style={{ fontSize: '11px', color: '#636366' }}>required for deleting the playlist</span>
       </div>
 

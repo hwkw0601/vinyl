@@ -12,6 +12,7 @@ import {
   setVolumePercent, enrichSong, searchTracks
 } from './lib/spotify.js';
 import { loadState, saveState } from './lib/store.js';
+import { fetchLyrics } from './lib/lyrics.js';
 import { cloudEnabled, subscribePlaylists, addPlaylist, setPlaylist, deletePlaylist } from './lib/cloud.js';
 import Nav from './components/Nav.jsx';
 import TracklistScreen from './components/TracklistScreen.jsx';
@@ -63,7 +64,7 @@ export default class App extends Component {
       screen: prefs.screen || p.startScreen,
       playlists,
       currentId, trackIdx: Math.max(0, prefs.trackIdx || 0), playing: false, sec: 0,
-      repeat: prefs.repeat || 'off', shuffle: !!prefs.shuffle, sel: -1,
+      repeat: 'off', shuffle: !!prefs.shuffle, sel: -1,
       volume: typeof prefs.volume === 'number' ? prefs.volume : 70,
       lastVolume: typeof prefs.lastVolume === 'number' ? prefs.lastVolume : 70,
       shelfX: shelfLayout(playlists).centers[startIdx], shelfAnim: 'none', shelfDrag: false,
@@ -74,7 +75,8 @@ export default class App extends Component {
       scale: 1, rev: 0,
       isMobile: typeof window !== 'undefined' && window.innerWidth < MOBILE_MAX,
       deleteOpen: false, deleteCode: '', deleteError: false,
-      authed: spotifyConfigured() && isAuthed(), playerReady: false, premiumError: false, noDevice: false
+      authed: spotifyConfigured() && isAuthed(), playerReady: false, premiumError: false, noDevice: false,
+      showLyrics: false, lyrics: null, lyricsId: null, lyricsLoading: false
     };
     this.pos = 0; this.angle = 0; this.vel = 0; this.last = 0;
     // Spotify Connect playback state (clock interpolated between device polls).
@@ -390,6 +392,22 @@ export default class App extends Component {
     this.loadTrack(song, willPlay);
     if (song && !song.enriched) enrichSong(song).then((s) => this.onEnriched(s));
     this.setState(Object.assign(patch, extra || {}));
+    if (this.state.showLyrics) this.loadLyrics(song);
+  }
+
+  // ---------- lyrics (lrclib.net) ----------
+  loadLyrics(song) {
+    if (!song) { this.setState({ lyrics: null, lyricsId: null, lyricsLoading: false }); return; }
+    if (this.state.lyricsId === song.id && this.state.lyrics) return;
+    this.setState({ lyricsId: song.id, lyrics: null, lyricsLoading: true });
+    const want = song.id;
+    const ask = () => fetchLyrics(song).then((res) => {
+      if (this.state.lyricsId !== want) return;
+      this.setState({ lyrics: res, lyricsLoading: false });
+    });
+    // If not resolved to a Spotify match yet (no album/real duration), enrich first.
+    if (song.enriched) ask();
+    else enrichSong(song).then(() => { this.onEnriched(song); ask(); });
   }
 
   onEnded() {
@@ -529,8 +547,8 @@ export default class App extends Component {
   openPlaylist(i) {
     const p = this.state.playlists[i]; if (!p) return;
     clearTimeout(this.playT);
-    // Choosing a disc starts its first song on repeat.
-    this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1, repeat: 'one' });
+    // Choosing a disc plays the whole playlist (loops at the end).
+    this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1, repeat: 'all' });
     this.enrichList(p.songs.map((id) => SONG[id]));
     this.playT = setTimeout(() => this.fadeInAndPlay(), 900);
   }
@@ -704,6 +722,7 @@ export default class App extends Component {
       clearQuery: () => { this.setState({ query: '', searchResults: [], searching: false }); this.searchToken = (this.searchToken || 0) + 1; },
       save: () => this.save(),
       resetDraft: () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [] }),
+      toggleLyrics: () => { const on = !this.state.showLyrics; this.setState({ showLyrics: on }); if (on) this.loadLyrics(this.currentTrack()); },
       openDelete: () => this.openDelete(),
       closeDelete: () => this.closeDelete(),
       onDeleteCode: (e) => this.onDeleteCode(e.target.value),
@@ -828,6 +847,23 @@ export default class App extends Component {
     const thickPct = ((thick - 36) / (110 - 36) * 100).toFixed(1);
     const q = s.query.trim();
 
+    // ---------- lyrics ----------
+    let lyricsLines = null, lyricsActive = -1, lyricsSynced = false;
+    if (s.lyrics) {
+      if (s.lyrics.synced && s.lyrics.synced.length) {
+        lyricsSynced = true;
+        const pos = this.pos || s.sec;
+        let act = -1;
+        for (let i = 0; i < s.lyrics.synced.length; i++) { if (s.lyrics.synced[i].time <= pos + 0.3) act = i; else break; }
+        lyricsActive = act;
+        lyricsLines = s.lyrics.synced.map((ln, i) => ({ text: ln.text, active: i === act }));
+      } else if (s.lyrics.plain) {
+        lyricsLines = s.lyrics.plain.split('\n').map((t) => ({ text: t, active: false }));
+      } else {
+        lyricsLines = [];
+      }
+    }
+
     return Object.assign({}, h, {
       refs,
       authed: s.authed, playerReady: s.playerReady, premiumError: s.premiumError, noDevice: s.noDevice,
@@ -856,6 +892,7 @@ export default class App extends Component {
       plDesc: (pl.desc && pl.desc.trim()) ? pl.desc.trim() : '',
       plCreator: pl.creator && pl.creator.trim() ? pl.creator.trim() : '',
       rows,
+      showLyrics: s.showLyrics, lyricsLoading: s.lyricsLoading, lyricsLines, lyricsActive, lyricsSynced, lyricsId: s.lyricsId,
       eqState: s.playing ? '' : 'is-paused',
       curNum: (idx + 1) + '.', curSong: tr, curTitle: tr ? tr.t : '', curArtist: tr ? tr.ar : '',
       isPlaying: s.playing, isPaused: !s.playing, playAria: s.playing ? 'Pause' : 'Play',
