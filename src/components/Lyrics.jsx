@@ -21,7 +21,7 @@ export default function Lyrics({ v, size }) {
 
   const fs = size === 'mobile' ? '17px' : '18px';
   return (
-    <div ref={ref} className="scroll-y" style={{ height: '100%', minHeight: 0, overflowY: 'auto', padding: '6px 2px 24px', WebkitMaskImage: 'linear-gradient(180deg, transparent 0, #000 7%, #000 90%, transparent 100%)', maskImage: 'linear-gradient(180deg, transparent 0, #000 7%, #000 90%, transparent 100%)' }}>
+    <div ref={ref} className="scroll-y" style={{ height: '100%', minHeight: 0, overflowY: 'auto', padding: '26px 2px 28px', WebkitMaskImage: 'linear-gradient(180deg, #000 0, #000 88%, transparent 100%)', maskImage: 'linear-gradient(180deg, #000 0, #000 88%, transparent 100%)' }}>
       {v.lyricsLines.map((ln, i) => (
         <p
           key={i}
