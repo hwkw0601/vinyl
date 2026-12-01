@@ -57,4 +57,4 @@ export const SEED = [
   { id: 'p1', title: 'to.', creator: 'Hyowon Kwon', desc: '', color: 'red', font: 'condensed', size: 'L', thick: 80, songs: ['s01', 's02', 's03', 's04', 's05'] }
 ];
 
-export const EMPTY_DRAFT = { title: '', creator: '', desc: '', songs: [], color: 'neon', font: 'condensed', size: 'M', thick: 64 };
+export const EMPTY_DRAFT = { title: '', creator: '', passcode: '', desc: '', songs: [], color: 'neon', font: 'condensed', size: 'M', thick: 64 };

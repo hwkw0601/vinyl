@@ -609,7 +609,7 @@ export default class App extends Component {
         art: s.art || null, external: !!s.external, enriched: true
       };
     });
-    const meta = { title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, passcode: DEFAULT_PASSCODE, order: Date.now() };
+    const meta = { title: d.title.trim(), creator: d.creator.trim(), desc: d.desc.trim(), color: d.color, font: d.font, size: d.size, thick: d.thick, passcode: (d.passcode && d.passcode.trim()) || DEFAULT_PASSCODE, order: Date.now() };
 
     const resetAndGo = () => this.setState({ draft: Object.assign({}, EMPTY_DRAFT, { songs: [] }), query: '', searchResults: [], screen: 'archives' });
 
@@ -690,6 +690,7 @@ export default class App extends Component {
       spotifyLogout: () => { spLogout(); clearInterval(this.pollT); this.deviceId = null; this.setState({ authed: false, playerReady: false, playing: false, noDevice: false }); },
       spotifyRetryDevices: () => this.refreshDevices(),
       onCreator: (e) => this.setDraft({ creator: String(e.target.value).slice(0, 40) }),
+      onPasscode: (e) => this.setDraft({ passcode: String(e.target.value).replace(/\D/g, '').slice(0, 6) }),
       shelfDown: (e) => this.shelfDown(e),
       onShelfWheel: (e) => this.onShelfWheel(e),
       shelfPrev: () => this.stepShelf(-1),
@@ -877,6 +878,7 @@ export default class App extends Component {
       hasSel: !!selPl,
       selFont: selFnt.css, selWeight: selFnt.weight, selTrack: selFnt.track, selCase: selFnt.upper ? 'uppercase' : 'none',
       selTitle: selPl ? selPl.title : '',
+      selCreator: selPl && selPl.creator ? selPl.creator.trim() : '',
       selDesc: selPl ? selPl.desc : '',
       nextDisabled: !selPl,
       nextBg: selPl ? selCol.btn : '#1C1C1E',
@@ -915,7 +917,7 @@ export default class App extends Component {
       sizeX: (SIZES.indexOf(dz) * 100) + '%',
       draftThick: thick,
       thickTrack: 'linear-gradient(90deg, ' + dc.btn + ' 0 ' + thickPct + '%, #2C2C2E ' + thickPct + '% 100%)',
-      draftTitle: d.title, draftCreator: d.creator, draftDesc: d.desc,
+      draftTitle: d.title, draftCreator: d.creator, draftPasscode: d.passcode, draftDesc: d.desc,
       draftFontCss: df.css, draftFontW: df.weight, draftTrack: df.track, draftCase: df.upper ? 'uppercase' : 'none',
       draftMeta: n + ' SONGS · ' + totalMin(d.songs) + ' MIN',
       query: s.query, hasQuery: q.length > 0, results, searching: s.searching,

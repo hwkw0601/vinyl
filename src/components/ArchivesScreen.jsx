@@ -79,7 +79,8 @@ export default function ArchivesScreen({ v }) {
         {v.hasSel && (
           <div className="a-up">
             <div style={{ fontFamily: v.selFont, fontWeight: v.selWeight, fontSize: '22px', lineHeight: '1.15', letterSpacing: v.selTrack, textTransform: v.selCase, color: '#F2F2F2' }}>{v.selTitle}</div>
-            <div style={{ margin: '8px auto 0', maxWidth: '620px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '13px', color: '#8E8E93' }}>{v.selDesc}</div>
+            {v.selCreator && <div style={{ margin: '6px auto 0', fontSize: '13px', color: '#8E8E93' }}>By {v.selCreator}</div>}
+            <div style={{ margin: '6px auto 0', maxWidth: '620px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '13px', color: '#8E8E93' }}>{v.selDesc}</div>
           </div>
         )}
       </div>

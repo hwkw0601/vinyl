@@ -38,6 +38,10 @@ export default function MobileNewPlaylist({ v }) {
         <input className="field field-line" type="text" value={v.draftCreator} onChange={v.onCreator} placeholder="Your name" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '40px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'inherit', fontWeight: 500, fontSize: '16px', color: '#F2F2F2' }} />
       </label>
       <label style={{ display: 'block', marginTop: '14px' }}>
+        <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}><span>PASSCODE</span><span style={{ color: '#636366' }}>DELETE · DEF 000000</span></span>
+        <input className="field field-line" type="text" inputMode="numeric" value={v.draftPasscode} onChange={v.onPasscode} placeholder="000000" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '40px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 600, fontSize: '16px', letterSpacing: '.35em', color: '#F2F2F2' }} />
+      </label>
+      <label style={{ display: 'block', marginTop: '14px' }}>
         <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>DESCRIPTION</span>
         <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '60px', boxSizing: 'border-box', border: 0, borderRadius: '10px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none' }} />
       </label>
@@ -96,7 +100,7 @@ export default function MobileNewPlaylist({ v }) {
           <label style={{ flex: 1, minWidth: 0, height: '46px', display: 'flex', alignItems: 'center', gap: '10px', paddingLeft: '14px', color: '#8E8E93' }}>
             <svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
             <span className="sr">Search songs</span>
-            <input className="field" type="text" value={v.query} onChange={v.onQuery} placeholder="Search Apple Music" autoComplete="off" style={{ flex: 1, minWidth: 0, height: '44px', border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: '15px', color: '#F2F2F2' }} />
+            <input className="field" type="text" value={v.query} onChange={v.onQuery} placeholder="Search Spotify" autoComplete="off" style={{ flex: 1, minWidth: 0, height: '44px', border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: '15px', color: '#F2F2F2' }} />
           </label>
           {v.hasQuery && (
             <button className="btn press" onClick={v.clearQuery} aria-label="Clear search" style={{ width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8E8E93' }}><svg className="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2 }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
