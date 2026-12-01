@@ -168,7 +168,8 @@ export default class App extends Component {
     const cloud = list.map((doc) => {
       const songs = [];
       (doc.songs || []).forEach((s) => {
-        if (typeof s === 'string') { songs.push(s); }
+        // Only keep songs we can actually resolve, so stale/foreign ids can't crash render.
+        if (typeof s === 'string') { if (SONG[s]) songs.push(s); }
         else if (s && s.id) { registerSong(s); songs.push(s.id); }
       });
       return {

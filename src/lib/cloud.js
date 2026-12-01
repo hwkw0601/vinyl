@@ -9,13 +9,15 @@ import {
   onSnapshot, query, orderBy, serverTimestamp
 } from 'firebase/firestore';
 
+// Firebase web config is public by design (security is enforced by Firestore
+// rules, not by hiding these values), so it is safe to commit. Env vars override.
 const cfg = {
-  apiKey: import.meta.env.VITE_FB_API_KEY,
-  authDomain: import.meta.env.VITE_FB_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FB_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FB_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FB_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FB_APP_ID
+  apiKey: import.meta.env.VITE_FB_API_KEY || 'AIzaSyDh16bmh-oNVTOy5P_TP6zUPnCqUwEL5Iw',
+  authDomain: import.meta.env.VITE_FB_AUTH_DOMAIN || 'vinyl-91b0c.firebaseapp.com',
+  projectId: import.meta.env.VITE_FB_PROJECT_ID || 'vinyl-91b0c',
+  storageBucket: import.meta.env.VITE_FB_STORAGE_BUCKET || 'vinyl-91b0c.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FB_MESSAGING_SENDER_ID || '313200312896',
+  appId: import.meta.env.VITE_FB_APP_ID || '1:313200312896:web:3fac0c2c930dae78d3d5a5'
 };
 
 let db = null;
