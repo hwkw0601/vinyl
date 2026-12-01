@@ -27,7 +27,7 @@ export default function ArchivesScreen({ v }) {
 
       <div className="a-up" style={{ position: 'absolute', left: 0, top: '266px', width: '1194px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '22px', animationDelay: '.1s' }}>
         <span aria-hidden="true" style={{ width: '56px', height: '1px', background: '#48484A' }} />
-        <span style={{ fontSize: '13px', fontWeight: 500, letterSpacing: '.24em', color: '#F2F2F2' }}>CHOOSE A DISC</span>
+        <span style={{ fontSize: '13px', fontWeight: 500, letterSpacing: '.12em', color: '#F2F2F2' }}>CHOOSE A DISC</span>
         <span aria-hidden="true" style={{ width: '56px', height: '1px', background: '#48484A' }} />
       </div>
 
@@ -55,7 +55,7 @@ export default function ArchivesScreen({ v }) {
                       <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: '300px', height: '300px', overflow: 'hidden', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)', ...coverBg(it.firstSong) }}>
                         {!(it.firstSong && it.firstSong.cover) && <>
                           <span className="grain" style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' }} />
-                          <span style={{ position: 'absolute', left: '16px', top: '15px', fontSize: '10px', fontWeight: 700, letterSpacing: '.16em', textTransform: 'uppercase', color: it.coverInk }}>{it.coverArtist}</span>
+                          <span style={{ position: 'absolute', left: '16px', top: '15px', fontSize: '10px', fontWeight: 700, letterSpacing: '.09em', textTransform: 'uppercase', color: it.coverInk }}>{it.coverArtist}</span>
                         </>}
                       </span>
                     </button>

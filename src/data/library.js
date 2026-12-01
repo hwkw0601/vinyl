@@ -19,13 +19,16 @@ export const COLORS = [
 export const COLOR = {};
 COLORS.forEach((c) => { COLOR[c.id] = c; });
 
+// Title fonts: free, web-hosted Korean typefaces that also render Latin, so
+// playlist titles work in Hangul and English. (Several fonts the user named are
+// commercial/not web-available; these are close free equivalents.)
 export const FONTS = [
-  { id: 'grotesk', name: 'Grotesk', css: "'Inter Tight', 'Inter', sans-serif", weight: 800, upper: true, track: '-0.03em', cw: 0.64 },
-  { id: 'condensed', name: 'Condensed', css: "'Anton', 'Impact', sans-serif", weight: 400, upper: true, track: '0.005em', cw: 0.46 },
-  { id: 'serif', name: 'Serif', css: "'Instrument Serif', Georgia, serif", weight: 400, upper: false, track: '-0.01em', cw: 0.44 },
-  { id: 'mono', name: 'Mono', css: "'Space Mono', ui-monospace, monospace", weight: 700, upper: true, track: '-0.03em', cw: 0.62 },
-  { id: 'heavy', name: 'Heavy', css: "'Archivo Black', 'Arial Black', sans-serif", weight: 400, upper: true, track: '-0.02em', cw: 0.78 },
-  { id: 'display', name: 'Display', css: "'Syne', sans-serif", weight: 800, upper: false, track: '-0.02em', cw: 0.62 }
+  { id: 'grotesk', name: 'Gothic', css: "'Gothic A1', 'Inter', sans-serif", weight: 800, upper: true, track: '-0.01em', cw: 0.64 },
+  { id: 'condensed', name: 'Dohyeon', css: "'Do Hyeon', 'Inter', sans-serif", weight: 400, upper: true, track: '0em', cw: 0.58 },
+  { id: 'serif', name: 'Myeongjo', css: "'Noto Serif KR', Georgia, serif", weight: 700, upper: false, track: '-0.01em', cw: 0.62 },
+  { id: 'mono', name: 'Mono', css: "'Nanum Gothic Coding', ui-monospace, monospace", weight: 700, upper: true, track: '-0.02em', cw: 0.62 },
+  { id: 'heavy', name: 'Heavy', css: "'Black Han Sans', 'Arial Black', sans-serif", weight: 400, upper: true, track: '-0.01em', cw: 0.62 },
+  { id: 'display', name: 'Jua', css: "'Jua', sans-serif", weight: 400, upper: false, track: '-0.01em', cw: 0.6 }
 ];
 export const FONT = {};
 FONTS.forEach((f) => { FONT[f.id] = f; });

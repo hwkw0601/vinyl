@@ -1,6 +1,7 @@
 /* Vinyl Archive — global styles, ported from the design's <helmet> block.
    Fonts loaded from Google Fonts; vinyl + grain textures are generated in CSS. */
-@import url('https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700;800&family=Inter+Tight:wght@600;700;800&family=Space+Mono:wght@400;700&family=Syne:wght@700;800&display=swap');
+/* UI font (Inter) + Korean-capable title fonts (render Hangul and Latin). */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Gothic+A1:wght@400;500;700;800;900&family=Do+Hyeon&family=Noto+Serif+KR:wght@400;600;700&family=Nanum+Gothic+Coding:wght@400;700&family=Black+Han+Sans&family=Jua&display=swap');
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -158,6 +159,6 @@ a:hover { color: #FFFFFF; }
   gap: 4px;
   font-size: 10px;
   font-weight: 600;
-  letter-spacing: .12em;
+  letter-spacing: .06em;
   text-transform: uppercase;
 }

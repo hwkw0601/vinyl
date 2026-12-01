@@ -17,7 +17,7 @@ export default function MobileNewPlaylist({ v }) {
           <span style={{ position: 'absolute', inset: 0, overflow: 'hidden', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.08)', ...coverSquare }}>
             {v.hasSongs && !(first && first.cover) && <>
               <span className="grain" style={{ position: 'absolute', inset: 0 }} />
-              <span style={{ position: 'absolute', left: '10px', top: '9px', fontSize: '8px', fontWeight: 700, letterSpacing: '.16em', textTransform: 'uppercase', color: v.npCoverInk }}>{v.npCoverArtist}</span>
+              <span style={{ position: 'absolute', left: '10px', top: '9px', fontSize: '8px', fontWeight: 700, letterSpacing: '.09em', textTransform: 'uppercase', color: v.npCoverInk }}>{v.npCoverArtist}</span>
             </>}
           </span>
           {v.noSongs && (
@@ -30,21 +30,21 @@ export default function MobileNewPlaylist({ v }) {
 
       {/* Title / Creator / Description */}
       <label style={{ display: 'block', marginTop: '16px' }}>
-        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>TITLE</span>
+        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>TITLE</span>
         <input className="field field-line" type="text" value={v.draftTitle} onChange={v.onTitle} placeholder="Untitled playlist" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '48px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: v.draftFontCss, fontWeight: v.draftFontW, fontSize: '26px', letterSpacing: v.draftTrack, textTransform: v.draftCase, color: '#F2F2F2' }} />
       </label>
       <label style={{ display: 'block', marginTop: '14px' }}>
-        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>CREATOR</span>
+        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>CREATOR</span>
         <input className="field field-line" type="text" value={v.draftCreator} onChange={v.onCreator} placeholder="Your name" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '40px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'inherit', fontWeight: 500, fontSize: '16px', color: '#F2F2F2' }} />
       </label>
       <label style={{ display: 'block', marginTop: '14px' }}>
-        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>DESCRIPTION</span>
+        <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>DESCRIPTION</span>
         <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '60px', boxSizing: 'border-box', border: 0, borderRadius: '10px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none' }} />
       </label>
 
       {/* Side color */}
       <div style={{ marginTop: '18px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}><span>SIDE COLOR</span><span style={{ color: '#F2F2F2' }}>{v.npColorName}</span></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}><span>SIDE COLOR</span><span style={{ color: '#F2F2F2' }}>{v.npColorName}</span></div>
         <div style={{ marginTop: '10px', display: 'grid', gridTemplateColumns: 'repeat(10, 1fr)' }}>
           {v.swatches.map((sw, i) => (
             <button key={i} className="btn" onClick={sw.pick} aria-label={sw.name} aria-pressed={sw.pressed} style={{ height: '40px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -58,7 +58,7 @@ export default function MobileNewPlaylist({ v }) {
 
       {/* Font */}
       <div style={{ marginTop: '16px' }}>
-        <div style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>TITLE FONT</div>
+        <div style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>TITLE FONT</div>
         <div style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
           {v.fontChips.map((fc, i) => (
             <button key={i} className="btn press" onClick={fc.pick} aria-pressed={fc.pressed} style={{ height: '46px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '8px', padding: '0 10px', background: fc.bg, color: fc.color, boxShadow: fc.ring }}>
@@ -72,7 +72,7 @@ export default function MobileNewPlaylist({ v }) {
       {/* Size + thickness */}
       <div style={{ marginTop: '16px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
         <div>
-          <div style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>TITLE SIZE</div>
+          <div style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>TITLE SIZE</div>
           <div style={{ position: 'relative', marginTop: '8px', height: '44px', borderRadius: '11px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', padding: '3px', boxSizing: 'border-box', display: 'flex' }}>
             <span aria-hidden="true" style={{ position: 'absolute', left: '3px', top: '3px', width: 'calc((100% - 6px) / 3)', height: '38px', borderRadius: '8px', background: '#3A3A3C', transform: `translateX(${v.sizeX})`, transition: 'transform .45s cubic-bezier(.34,1.4,.5,1)' }} />
             {v.sizeOpts.map((so, i) => (
@@ -81,15 +81,15 @@ export default function MobileNewPlaylist({ v }) {
           </div>
         </div>
         <label style={{ display: 'block' }}>
-          <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}><span>THICKNESS</span><span style={{ color: '#F2F2F2', fontVariantNumeric: 'tabular-nums' }}>{v.draftThick}</span></span>
+          <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}><span>THICKNESS</span><span style={{ color: '#F2F2F2', fontVariantNumeric: 'tabular-nums' }}>{v.draftThick}</span></span>
           <input className="range" type="range" min="36" max="110" step="2" value={v.draftThick} onChange={v.onThick} style={{ marginTop: '26px', width: '100%', background: v.thickTrack }} />
         </label>
       </div>
 
       {/* Songs */}
       <div style={{ marginTop: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.16em', color: '#8E8E93' }}>SONGS</span>
-        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.1em', color: '#8E8E93', fontVariantNumeric: 'tabular-nums' }}>{v.draftMeta}</span>
+        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>SONGS</span>
+        <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.06em', color: '#8E8E93', fontVariantNumeric: 'tabular-nums' }}>{v.draftMeta}</span>
       </div>
       <div style={{ position: 'relative', marginTop: '10px' }}>
         <div style={{ height: '46px', borderRadius: '10px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', padding: '0 5px 0 0' }}>
@@ -140,7 +140,7 @@ export default function MobileNewPlaylist({ v }) {
             <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '3px' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                 <span style={{ fontSize: '14px', fontWeight: 500, color: '#F2F2F2', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.title}</span>
-                {r.isCover && <span style={{ flexShrink: 0, fontSize: '8px', fontWeight: 700, letterSpacing: '.12em', padding: '3px 5px', borderRadius: '4px', background: v.coverBadgeBg, color: v.coverBadgeInk }}>COVER</span>}
+                {r.isCover && <span style={{ flexShrink: 0, fontSize: '8px', fontWeight: 700, letterSpacing: '.08em', padding: '3px 5px', borderRadius: '4px', background: v.coverBadgeBg, color: v.coverBadgeInk }}>COVER</span>}
               </span>
               <span style={{ fontSize: '12px', color: '#8E8E93', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.artist}</span>
             </span>
