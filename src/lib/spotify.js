@@ -6,7 +6,9 @@
 // Set VITE_SPOTIFY_CLIENT_ID in .env. Register the redirect URI shown by
 // redirectUri() in your Spotify app (for local dev: http://127.0.0.1:5173/).
 
-const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
+// Spotify Client ID. A Client ID is public (it is sent in the authorize URL), so
+// it is safe to commit; an env var VITE_SPOTIFY_CLIENT_ID overrides it if set.
+const CLIENT_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '72258c91278c48efa58b40740f6ab64c';
 // Spotify Connect scopes: control playback on the user's own devices (e.g. the
 // Spotify app on their iPad). Works on mobile, unlike the Web Playback SDK.
 const SCOPES = [
