@@ -1,6 +1,7 @@
 // Local persistence: the app's "database" lives in the browser's localStorage,
 // so every change a user makes on their device is saved and restored on reload.
-const KEY = 'vinyl-archive:v1';
+// Bump this when the default library changes so old saved state is discarded.
+const KEY = 'vinyl-archive:v2';
 
 export function loadState() {
   try {
