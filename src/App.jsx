@@ -61,7 +61,8 @@ export default class App extends Component {
     const draft = (saved && saved.draft) ? Object.assign({}, EMPTY_DRAFT, saved.draft, { songs: (saved.draft.songs || []).slice() }) : Object.assign({}, EMPTY_DRAFT, { songs: [] });
 
     this.state = {
-      screen: prefs.screen || p.startScreen,
+      // Always open on Archives ("choose a disc") regardless of the last screen.
+      screen: 'archives',
       playlists,
       currentId, trackIdx: Math.max(0, prefs.trackIdx || 0), playing: false, sec: 0,
       repeat: 'off', shuffle: !!prefs.shuffle, sel: -1,
