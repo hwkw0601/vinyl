@@ -22,8 +22,8 @@ export default function MobileTracklist({ v }) {
 
       {/* Playlist info */}
       <h1 style={{ margin: '18px 0 0', fontWeight: 700, fontSize: '30px', lineHeight: '1', letterSpacing: '-0.02em', textTransform: 'uppercase', color: '#EDEDED', textAlign: 'center' }}>{v.plTitle}</h1>
-      <p style={{ margin: '10px 0 0', fontSize: '13px', lineHeight: '1.5', color: '#8E8E93', textAlign: 'center' }}>{v.plDesc}</p>
-      {v.plCreator && <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#8E8E93', textAlign: 'center' }}>By {v.plCreator}</p>}
+      {v.plDesc && <p style={{ margin: '10px 0 0', fontSize: '13px', lineHeight: '1.5', color: '#8E8E93', textAlign: 'center' }}>{v.plDesc}</p>}
+      {v.plCreator && <p style={{ margin: (v.plDesc ? '4px' : '10px') + ' 0 0', fontSize: '13px', color: '#8E8E93', textAlign: 'center' }}>By {v.plCreator}</p>}
 
       {/* Now playing */}
       <div style={{ marginTop: '18px', textAlign: 'center' }}>

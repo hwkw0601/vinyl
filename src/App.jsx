@@ -853,7 +853,7 @@ export default class App extends Component {
       plTitle: pl.title,
       titleSize: titleFs(pl.title),
       plArtists: artists.slice(0, 4).join(', ') + (artists.length > 4 ? ' + ' + (artists.length - 4) + ' more' : ''),
-      plDesc: (pl.desc && pl.desc.trim()) ? pl.desc : (artists.slice(0, 4).join(', ') + (artists.length > 4 ? ' + ' + (artists.length - 4) + ' more' : '')),
+      plDesc: (pl.desc && pl.desc.trim()) ? pl.desc.trim() : '',
       plCreator: pl.creator && pl.creator.trim() ? pl.creator.trim() : '',
       rows,
       eqState: s.playing ? '' : 'is-paused',

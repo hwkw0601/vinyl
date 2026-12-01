@@ -38,10 +38,6 @@ export default function MobileNewPlaylist({ v }) {
         <input className="field field-line" type="text" value={v.draftCreator} onChange={v.onCreator} placeholder="Your name" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '40px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'inherit', fontWeight: 500, fontSize: '16px', color: '#F2F2F2' }} />
       </label>
       <label style={{ display: 'block', marginTop: '14px' }}>
-        <span style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}><span>PASSCODE</span><span style={{ color: '#636366' }}>DELETE · DEF 000000</span></span>
-        <input className="field field-line" type="text" inputMode="numeric" value={v.draftPasscode} onChange={v.onPasscode} placeholder="000000" autoComplete="off" style={{ marginTop: '6px', width: '100%', height: '40px', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #2C2C2E', background: 'transparent', padding: 0, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 600, fontSize: '16px', letterSpacing: '.35em', color: '#F2F2F2' }} />
-      </label>
-      <label style={{ display: 'block', marginTop: '14px' }}>
         <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>DESCRIPTION</span>
         <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '60px', boxSizing: 'border-box', border: 0, borderRadius: '10px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none' }} />
       </label>
@@ -155,8 +151,15 @@ export default function MobileNewPlaylist({ v }) {
         ))}
       </ol>
 
+      {/* Passcode (required to delete this playlist later) */}
+      <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '10px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93', flexShrink: 0 }}>PASSCODE</span>
+        <input className="field" type="text" inputMode="numeric" value={v.draftPasscode} onChange={v.onPasscode} placeholder="000000" autoComplete="off" style={{ width: '90px', flexShrink: 0, height: '34px', boxSizing: 'border-box', border: 0, borderRadius: '8px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)', padding: '0 10px', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontWeight: 600, fontSize: '14px', letterSpacing: '.2em', color: '#F2F2F2' }} />
+        <span style={{ fontSize: '11px', color: '#636366' }}>required for deleting the playlist</span>
+      </div>
+
       {/* Actions */}
-      <div style={{ marginTop: '14px', display: 'flex', gap: '10px' }}>
+      <div style={{ marginTop: '12px', display: 'flex', gap: '10px' }}>
         <button className="btn press" onClick={v.resetDraft} style={{ flex: '0 0 auto', height: '50px', padding: '0 22px', borderRadius: '25px', fontSize: '14px', fontWeight: 500, color: '#F2F2F2', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)' }}>Reset</button>
         <button className="btn" onClick={v.save} disabled={v.saveDisabled} style={{ flex: 1, height: '50px', borderRadius: '25px', fontSize: '15px', fontWeight: 600, background: v.saveBg, color: v.saveInk, boxShadow: v.saveShadow }}>Add to Archives</button>
       </div>
