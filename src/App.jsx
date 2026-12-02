@@ -274,16 +274,9 @@ export default class App extends Component {
         prev.screen !== s.screen) {
       this.schedulePersist();
     }
-    // Archives disc preview: play the selected disc's first song (looping),
-    // fading between selections. Stops when leaving Archives.
-    if (s.screen === 'archives') {
-      if (prev.sel !== s.sel || prev.screen !== 'archives') {
-        if (s.sel >= 0) this.previewDisc(s.playlists[s.sel]);
-        else this.stopPreview();
-      }
-    } else if (prev.screen === 'archives') {
-      this.stopPreview();
-    }
+    // No audio while choosing a disc — selecting a disc only shows it (plus the
+    // button-press SFX). Keep the preview element silenced in case it was playing.
+    if (prev.sel !== s.sel || prev.screen !== s.screen) this.stopPreview();
   }
 
   componentWillUnmount() {
@@ -476,43 +469,12 @@ export default class App extends Component {
     if (play) this.setVol(this.state.volume);
   }
 
-  // ---------- Archives disc preview (looping 30s clip with fade in/out) ----------
-  previewDisc(pl) {
-    if (!pl || !this.prev) return;
-    const first = SONG[pl.songs[0]];
-    if (!first) { this.stopPreview(); return; }
-    this._previewId = pl.id;
-    const start = () => {
-      if (this._previewId !== pl.id || this.state.screen !== 'archives') return;
-      if (!first.preview) return; // no clip available (e.g. not on iTunes)
-      this.crossfadePreview(first.preview);
-    };
-    if (first.preview) start();
-    else itEnrich(first).then(() => { this.onEnriched(first); start(); });
-  }
-  previewRamp(target, step, done) {
+  // Choosing a disc makes no sound (only the button-press SFX). This just makes
+  // sure the preview element is silent, in case an earlier build left it playing.
+  stopPreview() {
     const a = this.prev; if (!a) return;
     clearInterval(this._prevFade);
-    this._prevFade = setInterval(() => {
-      let v = a.volume + step;
-      if ((step > 0 && v >= target) || (step < 0 && v <= target)) { v = target; clearInterval(this._prevFade); if (done) done(); }
-      try { a.volume = Math.max(0, Math.min(1, v)); } catch (e) { /* noop */ }
-    }, 40);
-  }
-  crossfadePreview(src) {
-    const a = this.prev; if (!a) return;
-    const vol = this.state.volume / 100;
-    const switchIn = () => {
-      try { a.src = src; a.currentTime = 0; a.volume = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* noop */ }
-      this.previewRamp(vol, 0.08);
-    };
-    if (a.src && !a.paused) this.previewRamp(0, -0.12, switchIn);
-    else switchIn();
-  }
-  stopPreview() {
-    this._previewId = null;
-    const a = this.prev; if (!a) return;
-    this.previewRamp(0, -0.14, () => { try { a.pause(); } catch (e) { /* noop */ } });
+    try { a.pause(); a.removeAttribute('src'); } catch (e) { /* noop */ }
   }
 
   // Volume fade: smooth rAF for <audio>, stepped REST calls for Spotify Connect.
