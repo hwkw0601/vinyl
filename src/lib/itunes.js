@@ -77,11 +77,11 @@ export function enrichSong(song) {
     }
     // Require at least a partial title+artist match to accept it.
     if (best && bestScore >= 4) {
-      song.cover = best.cover;
+      if (!song.cover) song.cover = best.cover; // keep an existing (e.g. Spotify) cover
       song.preview = best.preview;
-      song.album = best.album;
+      if (!song.album) song.album = best.album;
       song.trackId = best.trackId;
-      if (best.duration) song.d = best.duration;
+      if (best.duration && !song.d) song.d = best.duration;
     }
     song.itEnriched = true;
     return song;

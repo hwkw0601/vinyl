@@ -14,6 +14,7 @@ import {
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
 import { fetchLyrics } from './lib/lyrics.js';
+import { click as sfxClick } from './lib/sfx.js';
 import { cloudEnabled, subscribePlaylists, addPlaylist, setPlaylist, deletePlaylist } from './lib/cloud.js';
 import Nav from './components/Nav.jsx';
 import TracklistScreen from './components/TracklistScreen.jsx';
@@ -111,6 +112,17 @@ export default class App extends Component {
     audio.addEventListener('loadedmetadata', () => this.bump());
     this.audio = audio;
     this.mode = 'none';
+
+    // Separate looping element for the Archives disc preview (always a 30s clip).
+    const prev = new Audio();
+    prev.preload = 'auto';
+    prev.loop = true;
+    prev.volume = 0;
+    this.prev = prev;
+
+    // Subtle click sound on any button press.
+    this._clickHandler = (e) => { const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick(); };
+    window.addEventListener('pointerdown', this._clickHandler, true);
 
     const first = this.currentTrack();
     this.setState({ labelSongA: first || null });
@@ -231,6 +243,16 @@ export default class App extends Component {
         prev.screen !== s.screen) {
       this.schedulePersist();
     }
+    // Archives disc preview: play the selected disc's first song (looping),
+    // fading between selections. Stops when leaving Archives.
+    if (s.screen === 'archives') {
+      if (prev.sel !== s.sel || prev.screen !== 'archives') {
+        if (s.sel >= 0) this.previewDisc(s.playlists[s.sel]);
+        else this.stopPreview();
+      }
+    } else if (prev.screen === 'archives') {
+      this.stopPreview();
+    }
   }
 
   componentWillUnmount() {
@@ -246,6 +268,9 @@ export default class App extends Component {
     window.removeEventListener('pointerup', this.onShelfUp);
     window.removeEventListener('pointercancel', this.onShelfUp);
     if (this.audio) { try { this.audio.pause(); this.audio.removeAttribute('src'); } catch (e) { /* noop */ } }
+    clearInterval(this._prevFade);
+    if (this.prev) { try { this.prev.pause(); this.prev.removeAttribute('src'); } catch (e) { /* noop */ } }
+    if (this._clickHandler) window.removeEventListener('pointerdown', this._clickHandler, true);
     if (this.unsub) this.unsub();
   }
 
@@ -377,6 +402,45 @@ export default class App extends Component {
     this.setState({ playing: play });
     this.applyPlay(play);
     if (play) this.setVol(this.state.volume);
+  }
+
+  // ---------- Archives disc preview (looping 30s clip with fade in/out) ----------
+  previewDisc(pl) {
+    if (!pl || !this.prev) return;
+    const first = SONG[pl.songs[0]];
+    if (!first) { this.stopPreview(); return; }
+    this._previewId = pl.id;
+    const start = () => {
+      if (this._previewId !== pl.id || this.state.screen !== 'archives') return;
+      if (!first.preview) return; // no clip available (e.g. not on iTunes)
+      this.crossfadePreview(first.preview);
+    };
+    if (first.preview) start();
+    else itEnrich(first).then(() => { this.onEnriched(first); start(); });
+  }
+  previewRamp(target, step, done) {
+    const a = this.prev; if (!a) return;
+    clearInterval(this._prevFade);
+    this._prevFade = setInterval(() => {
+      let v = a.volume + step;
+      if ((step > 0 && v >= target) || (step < 0 && v <= target)) { v = target; clearInterval(this._prevFade); if (done) done(); }
+      try { a.volume = Math.max(0, Math.min(1, v)); } catch (e) { /* noop */ }
+    }, 40);
+  }
+  crossfadePreview(src) {
+    const a = this.prev; if (!a) return;
+    const vol = this.state.volume / 100;
+    const switchIn = () => {
+      try { a.src = src; a.currentTime = 0; a.volume = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* noop */ }
+      this.previewRamp(vol, 0.08);
+    };
+    if (a.src && !a.paused) this.previewRamp(0, -0.12, switchIn);
+    else switchIn();
+  }
+  stopPreview() {
+    this._previewId = null;
+    const a = this.prev; if (!a) return;
+    this.previewRamp(0, -0.14, () => { try { a.pause(); } catch (e) { /* noop */ } });
   }
 
   // Volume fade: smooth rAF for <audio>, stepped REST calls for Spotify Connect.
@@ -639,6 +703,7 @@ export default class App extends Component {
   openPlaylist(i) {
     const p = this.state.playlists[i]; if (!p) return;
     clearTimeout(this.playT);
+    this.stopPreview();
     // Choosing a disc plays the whole playlist (loops at the end).
     this.setTrack(0, { currentId: p.id, screen: 'tracklist', playing: false, sel: -1, repeat: 'all' });
     this.enrichList(p.songs.map((id) => SONG[id]));
