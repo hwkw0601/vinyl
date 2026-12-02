@@ -197,13 +197,14 @@ export default class App extends Component {
       },
       onNotReady: () => { this.setSdk('not_ready'); },
       onError: (type, msg) => {
-        // account_error = not Premium; authentication_error usually means the saved
-        // token lacks the new 'streaming' scope (a refresh keeps old scopes), so a
-        // fresh authorize is the only fix — do it once automatically.
+        // account_error = not Premium. authentication_error = the saved token is
+        // invalid for the SDK (usually it predates the 'streaming' scope); a token
+        // refresh keeps the old scopes, so clear it and drop to a clean logged-out
+        // state — one fresh login then grants streaming and full playback works.
         this._sdkInit = false;
         this.setSdk('ERR:' + type + (msg ? ' (' + msg + ')' : ''));
         if (type === 'account_error') this.setState({ premiumError: true });
-        else if (type === 'authentication_error') this.reauthSpotify();
+        else if (type === 'authentication_error') this.resetSpotifyAuth();
       }
     }).then((p) => { if (p) { this.spPlayer = p; } else { this._sdkInit = false; this.setSdk('null (not authed / no token)'); } })
       .catch((e) => { this._sdkInit = false; this.setSdk('load-failed ' + (e && e.message ? e.message : '')); });
@@ -211,12 +212,15 @@ export default class App extends Component {
   // Re-authorize with Spotify to pick up the 'streaming' scope. Guarded to run at
   // most once per session so it can't loop; if it's already been tried, we just
   // keep the 30s-preview fallback.
-  reauthSpotify() {
-    // Do NOT auto-redirect to Spotify here: if the redirect URI isn't configured
-    // yet, an auto-redirect traps the user on Spotify's error page and the site
-    // never loads. Just flag it and keep the app usable (previews); the user can
-    // reconnect manually from the Spotify button once things are set up.
-    this.setState({ needsReconnect: true });
+  // The saved Spotify session can't drive the SDK (e.g. its token lacks the
+  // 'streaming' scope). Clear it and drop to a clean logged-out state so the app
+  // stays usable (previews) and ONE fresh login grants streaming. No auto-redirect
+  // (that would trap the user), just a visible Connect/Reconnect button.
+  resetSpotifyAuth() {
+    try { spLogout(); } catch (e) { /* noop */ }
+    if (this.spPlayer) { try { this.spPlayer.disconnect(); } catch (e) { /* noop */ } }
+    this.spPlayer = null; this._sdkInit = false; this._sdkActivated = false; this.sdkDeviceId = null; this.deviceId = null;
+    this.setState({ authed: false, playerReady: false, noDevice: false, needsReconnect: true });
   }
   // Fallback device discovery (e.g. controlling the Spotify app). The in-browser
   // SDK device is preferred when present.
