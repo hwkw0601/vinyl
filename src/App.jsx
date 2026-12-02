@@ -173,6 +173,9 @@ export default class App extends Component {
         this.deviceId = st.device.id;
         if (!this.state.playerReady) this.setState({ playerReady: true, noDevice: false });
       }
+      // While a just-issued play command is still taking effect, don't let a stale
+      // snapshot overwrite our position/paused state or flip the play button.
+      if (this._playGuardUntil && performance.now() < this._playGuardUntil) return;
       if (st.item && st.item.duration_ms) this.spDur = st.item.duration_ms / 1000;
       this.spBase = (st.progress_ms || 0) / 1000;
       this.spBaseT = performance.now() / 1000;
@@ -313,13 +316,26 @@ export default class App extends Component {
 
   // ---------- playback (Spotify Connect, or iTunes <audio> fallback) ----------
   loadTrack(song, autoplay) {
+    const prevMode = this.mode;
     this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
     this._ended = false; this._nearEnd = false;
     this.currentUri = song && song.uri;
     this.deviceHasTrack = false;
+    // Stop the source we're leaving so two tracks never overlap.
+    if (prevMode === 'spotify' && !this.usingSpotify(song)) { pausePlayback(); this.spPaused = true; }
+    if (prevMode === 'itunes' && this.audio && !(song && song.preview && !this.usingSpotify(song))) { this.audio.pause(); }
+
     if (this.usingSpotify(song)) {
       this.mode = 'spotify'; this.spDur = song ? song.d : 0; this.spPaused = !autoplay;
-      if (autoplay) { this.applyPlay(true); this.setVol(this.state.volume); }
+      // Play THIS song directly (don't route through applyPlay, which reads the
+      // not-yet-updated current track and would play the previous song).
+      if (autoplay) {
+        this.deviceHasTrack = true;
+        this.setVol(this.state.volume);
+        playUris([song.uri], this.deviceId, 0);
+        this.spPaused = false; this.spBaseT = performance.now() / 1000;
+        this._playGuardUntil = performance.now() + 2500; // ignore stale poll state while it loads
+      }
     } else if (song && song.preview) {
       this.mode = 'itunes'; this.spDur = 30; this.spPaused = !autoplay;
       if (this.audio) {
@@ -334,9 +350,13 @@ export default class App extends Component {
     }
   }
   playItunes() {
-    if (!this.audio) return;
+    if (!this.audio || !this.audio.src) return;
     const p = this.audio.play();
-    if (p && p.catch) p.catch(() => { if (this.state.playing) this.setState({ playing: false }); });
+    if (p && p.catch) p.catch((err) => {
+      // AbortError = play() was interrupted by switching tracks fast; ignore it.
+      // Only a blocked autoplay (NotAllowedError) should drop back to paused.
+      if (err && err.name === 'NotAllowedError' && this.state.playing) this.setState({ playing: false });
+    });
   }
   applyPlay(play) {
     if (this.mode === 'spotify') {
