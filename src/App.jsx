@@ -10,7 +10,7 @@ import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, getPlayback, playUris, resumePlayback, pausePlayback, seekTo,
   setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch,
-  initWebPlayback, transferTo, hasStreaming
+  initWebPlayback, transferTo, hasStreaming, lastEnrichInfo
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
@@ -1281,6 +1281,7 @@ export default class App extends Component {
       'mode=' + (this.mode || '-'),
       'uri=' + (cur && cur.uri ? 'Y' : 'N'),
       'streaming=' + (hasStreaming() ? 'Y' : 'N'),
+      'enr=' + lastEnrichInfo(),
       'sdk=' + (this._sdk || '-')
     ].join('  ');
     return (

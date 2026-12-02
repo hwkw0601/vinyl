@@ -119,11 +119,18 @@ export async function getToken() {
   return refreshing;
 }
 
+// Diagnostics: last Spotify enrichment outcome (shown in the debug badge).
+let lastEnrich = '-';
+export function lastEnrichInfo() { return lastEnrich; }
+
 async function apiGet(path) {
   const token = await getToken();
-  if (!token) return null;
-  const res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + token } });
-  if (!res.ok) return null;
+  if (!token) { lastEnrich = 'no-token'; return null; }
+  let res;
+  try {
+    res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + token } });
+  } catch (e) { lastEnrich = 'neterr'; try { console.log('[vinyl] apiGet neterr', path); } catch (e2) { /* */ } return null; }
+  if (!res.ok) { lastEnrich = 'http' + res.status; try { console.log('[vinyl] apiGet', res.status, path); } catch (e) { /* */ } return null; }
   return res.json();
 }
 
@@ -205,7 +212,11 @@ async function resolveSong(song) {
     if (imgs.length) song.cover = imgs[0].url; else if (!song.cover) song.cover = null;
     song.album = best.album && best.album.name;
     if (best.duration_ms) song.d = Math.round(best.duration_ms / 1000);
+    lastEnrich = 'ok(' + items.length + ')';
+  } else {
+    lastEnrich = 'nomatch(' + items.length + ')';
   }
+  try { console.log('[vinyl] spEnrich', song.ar, '-', song.t, '->', lastEnrich, best && best.uri); } catch (e) { /* */ }
   song.spEnriched = true; // got a definitive response (even if no match)
   return song;
 }
