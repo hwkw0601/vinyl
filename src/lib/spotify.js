@@ -123,13 +123,22 @@ export async function getToken() {
 let lastEnrich = '-';
 export function lastEnrichInfo() { return lastEnrich; }
 
-async function apiGet(path) {
+async function apiGet(path, retry) {
   const token = await getToken();
   if (!token) { lastEnrich = 'no-token'; return null; }
   let res;
   try {
     res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + token } });
   } catch (e) { lastEnrich = 'neterr'; try { console.log('[vinyl] apiGet neterr', path); } catch (e2) { /* */ } return null; }
+  // Rate limited: honor Retry-After once, then try again.
+  if (res.status === 429 && !retry) {
+    const ra = parseInt(res.headers.get('Retry-After') || '2', 10);
+    const waitMs = (isNaN(ra) ? 2 : Math.min(ra, 15)) * 1000 + 300;
+    lastEnrich = 'wait429(' + Math.round(waitMs / 1000) + 's)';
+    try { console.log('[vinyl] 429, waiting', waitMs, 'ms'); } catch (e) { /* */ }
+    await new Promise((r) => setTimeout(r, waitMs));
+    return apiGet(path, true);
+  }
   if (!res.ok) { lastEnrich = 'http' + res.status; try { console.log('[vinyl] apiGet', res.status, path); } catch (e) { /* */ } return null; }
   return res.json();
 }

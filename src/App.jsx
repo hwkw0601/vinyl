@@ -138,9 +138,9 @@ export default class App extends Component {
     this.currentUri = first && first.uri;
     this.loadTrack(first, false);
 
-    // Enrich via the active source (iTunes until Spotify connects).
+    // Enrich only the current playlist (not the whole library — that caused a
+    // request burst that Spotify rate-limited). Other playlists enrich on select.
     this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
-    this.enrichList(SONGS);
 
     // Spotify: finish any login redirect, then connect the Web Playback SDK.
     if (spotifyConfigured()) {
@@ -169,8 +169,8 @@ export default class App extends Component {
     this.refreshDevices();
     clearInterval(this.pollT);
     this.pollT = setInterval(() => this.pollState(), 1000);
+    // Re-resolve the current playlist via Spotify now that we're connected.
     this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
-    this.enrichList(SONGS);
   }
   // Create the browser-based Spotify player. When it's ready we have a guaranteed
   // device to play on — no "open the Spotify app" needed.
@@ -402,18 +402,21 @@ export default class App extends Component {
   enrichList(songs, pass) {
     const pending = (songs || []).filter((song) => song && !this.srcEnriched(song));
     if (!pending.length) return;
-    const chunk = 6;
+    // Resolve the current track first so playback can start quickly.
+    const cur = this.currentTrack();
+    if (cur) pending.sort((a, b) => (a.id === cur.id ? -1 : b.id === cur.id ? 1 : 0));
+    const chunk = 2; // gentle: Spotify rate-limits bursts hard
     const step = (i) => {
       const slice = pending.slice(i, i + chunk);
       if (!slice.length) {
-        if ((pass || 0) < 2) {
+        if ((pass || 0) < 1) {
           const left = pending.filter((s) => !this.srcEnriched(s));
-          if (left.length) setTimeout(() => this.enrichList(left, (pass || 0) + 1), 1600);
+          if (left.length) setTimeout(() => this.enrichList(left, (pass || 0) + 1), 3000);
         }
         return;
       }
       Promise.all(slice.map((song) => this.srcEnrich(song).then((s) => this.onEnriched(s)).catch(() => {})))
-        .then(() => setTimeout(() => step(i + chunk), 220));
+        .then(() => setTimeout(() => step(i + chunk), 450));
     };
     step(0);
   }
