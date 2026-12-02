@@ -28,6 +28,11 @@ const STAGE_W = 1194;
 const STAGE_H = 834;
 const MOBILE_MAX = 820; // below this width we render the dedicated phone layout
 
+// A valid, silent, 0-sample WAV. Played once on the first user gesture to "unlock"
+// the <audio> elements so iOS/iPadOS will later allow programmatic playback (the
+// 30s-preview fallback auto-advancing to the next track).
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
 // Ids of the built-in library; anything else is an iTunes-sourced track we must persist.
 const BASE_IDS = new Set(SONGS.map((s) => s.id));
 
@@ -120,8 +125,13 @@ export default class App extends Component {
     prev.volume = 0;
     this.prev = prev;
 
-    // Subtle click sound on any button press.
-    this._clickHandler = (e) => { const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick(); };
+    // Subtle click sound on any button press. Also take the first real user
+    // gesture to unlock the <audio> elements for iOS/iPadOS (so the preview
+    // fallback can auto-advance later, when no gesture is in play).
+    this._clickHandler = (e) => {
+      this.unlockAudio();
+      const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick();
+    };
     window.addEventListener('pointerdown', this._clickHandler, true);
 
     const first = this.currentTrack();
@@ -176,24 +186,45 @@ export default class App extends Component {
       }
     }).catch(() => {});
   }
-  // Poll the controlled device's state to drive the clock and detect track end.
+  // Poll the controlled Spotify device: drive the clock, detect the track ending,
+  // and reconcile the play button with the device — but never while a command is
+  // still landing, and never auto-advance unless the user wants playback.
   pollState() {
     if (!this.state.authed) return;
     getPlayback().then((st) => {
-      if (!st) { if (!this.deviceId) this.refreshDevices(); return; }
+      const guarded = this._cmdGuardUntil && performance.now() < this._cmdGuardUntil;
+      if (!st) {
+        if (!this.deviceId) { this.refreshDevices(); return; }
+        // Device reports no active playback. A single track (played with no
+        // context) leaves it idle when it finishes, so if the user wants playback
+        // and we were at the end, that's the track ending → advance. A user pause
+        // sets state.playing false first, so this can't fire on a pause.
+        if (!guarded && this.state.playing && !this._ended && this._nearEnd) {
+          this._ended = true; this._nearEnd = false; this.onEnded();
+        }
+        return;
+      }
       if (st.device && st.device.id) {
         this.deviceId = st.device.id;
         if (!this.state.playerReady) this.setState({ playerReady: true, noDevice: false });
       }
-      // While a just-issued play command is still taking effect, don't let a stale
-      // snapshot overwrite our position/paused state or flip the play button.
-      if (this._playGuardUntil && performance.now() < this._playGuardUntil) return;
+      // Only drive the clock / advance / play-button from the device while Spotify
+      // is the active source. (Authed but playing an iTunes preview? Leave it be.)
+      if (this.mode !== 'spotify') return;
+      if (guarded) return;
       if (st.item && st.item.duration_ms) this.spDur = st.item.duration_ms / 1000;
       this.spBase = (st.progress_ms || 0) / 1000;
       this.spBaseT = performance.now() / 1000;
+      const dur = this.spDur || 0;
+      const atEnd = dur > 0 && this.spBase >= dur - 1.8;
+      // Natural end: the user wants playback and the device stopped at the track's
+      // end. Gated on state.playing so a user pause is never read as an ending.
+      if (this.state.playing && !st.is_playing && atEnd && !this._ended) {
+        this._ended = true; this._nearEnd = false; this.onEnded(); return;
+      }
       this.spPaused = !st.is_playing;
-      if (!st.is_playing && this._nearEnd && !this._ended) { this._ended = true; this._nearEnd = false; this.onEnded(); return; }
-      if (this.state.playing === !st.is_playing) this.setState({ playing: !!st.is_playing });
+      // Reconcile the button with the device (e.g. paused/resumed in the Spotify app).
+      if (this.state.playing !== !!st.is_playing) this.setState({ playing: !!st.is_playing });
     }).catch(() => {});
   }
 
@@ -339,7 +370,19 @@ export default class App extends Component {
     this.bump();
   }
 
-  // ---------- playback (Spotify Connect, or iTunes <audio> fallback) ----------
+  // ---------- playback (Spotify Connect preferred, iTunes <audio> fallback) ----------
+  //
+  // One rule keeps this honest: `this.state.playing` is the user's intent (what the
+  // play/pause button shows). The Spotify device is commanded to match it, and the
+  // 1s poll only *reconciles* — it never advances or flips the button while a
+  // command we just issued is still landing (the command guard), and it only ever
+  // auto-advances when the user actually wants playback. That is what stops a pause
+  // (especially near a track's end) from being mistaken for the song ending.
+
+  // Briefly ignore the device poll right after we send it a command, so its stale
+  // snapshot can't fight us.
+  guardCmd(ms) { this._cmdGuardUntil = performance.now() + (ms || 1400); }
+
   loadTrack(song, autoplay) {
     const prevMode = this.mode;
     this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
@@ -347,7 +390,7 @@ export default class App extends Component {
     this.currentUri = song && song.uri;
     this.deviceHasTrack = false;
     // Stop the source we're leaving so two tracks never overlap.
-    if (prevMode === 'spotify' && !this.usingSpotify(song)) { pausePlayback(); this.spPaused = true; }
+    if (prevMode === 'spotify' && !this.usingSpotify(song)) { pausePlayback(); this.spPaused = true; this.guardCmd(); }
     if (prevMode === 'itunes' && this.audio && !(song && song.preview && !this.usingSpotify(song))) { this.audio.pause(); }
 
     if (this.usingSpotify(song)) {
@@ -359,7 +402,7 @@ export default class App extends Component {
         this.setVol(this.state.volume);
         playUris([song.uri], this.deviceId, 0);
         this.spPaused = false; this.spBaseT = performance.now() / 1000;
-        this._playGuardUntil = performance.now() + 2500; // ignore stale poll state while it loads
+        this.guardCmd(2500); // ignore stale poll state while the new track loads
       }
     } else if (song && song.preview) {
       this.mode = 'itunes'; this.spDur = 30; this.spPaused = !autoplay;
@@ -374,30 +417,59 @@ export default class App extends Component {
       if (this.audio) this.audio.removeAttribute('src');
     }
   }
-  playItunes() {
+
+  // Unlock the <audio> elements on the first user gesture. iOS/iPadOS only lets JS
+  // call play() after an element has started inside a real gesture; once unlocked
+  // it stays unlocked, so later programmatic plays (preview auto-advance) work.
+  // Safe: only primes an element that has NO source, with a silent clip, then
+  // clears it — it never disturbs a real track or the pause state.
+  unlockAudio() {
+    if (this._audioUnlocked) return;
+    this._audioUnlocked = true;
+    [this.audio, this.prev].forEach((el) => {
+      if (!el || el.src) return;
+      try {
+        el.src = SILENT_WAV;
+        const after = () => { try { if (el.src === SILENT_WAV) { el.pause(); el.removeAttribute('src'); el.load(); } } catch (e) { /* noop */ } };
+        const p = el.play();
+        if (p && p.then) p.then(after).catch(after); else after();
+      } catch (e) { /* noop */ }
+    });
+  }
+
+  playItunes(retry) {
     if (!this.audio || !this.audio.src) return;
     const p = this.audio.play();
     if (p && p.catch) p.catch((err) => {
-      // AbortError = play() was interrupted by switching tracks fast; ignore it.
-      // Only a blocked autoplay (NotAllowedError) should drop back to paused.
-      if (err && err.name === 'NotAllowedError' && this.state.playing) this.setState({ playing: false });
+      // AbortError = play() interrupted by a fast track switch; ignore it.
+      if (!err || err.name !== 'NotAllowedError') return;
+      // Blocked autoplay (iOS, no gesture). Try once more when the element is
+      // ready — the first gesture usually unlocks it by then — before giving up.
+      if (!retry && this.state.playing) {
+        const again = () => { this.audio.removeEventListener('canplay', again); if (this.state.playing) this.playItunes(true); };
+        this.audio.addEventListener('canplay', again);
+        try { this.audio.load(); } catch (e) { /* noop */ }
+        return;
+      }
+      if (this.state.playing) this.setState({ playing: false });
     });
   }
+
   applyPlay(play) {
     if (this.mode === 'spotify') {
       const song = this.currentTrack();
-      if (!play) { pausePlayback(); this.spPaused = true; return; }
+      if (!play) { pausePlayback(); this.spPaused = true; this.guardCmd(); return; }
       if (!this.usingSpotify(song)) { if (this.state.playing) this.setState({ playing: false }); return; }
       if (!this.deviceHasTrack) { this.deviceHasTrack = true; playUris([song.uri], this.deviceId, 0); }
       else resumePlayback(this.deviceId);
-      this.spPaused = false; this.spBaseT = performance.now() / 1000;
+      this.spPaused = false; this.spBaseT = performance.now() / 1000; this.guardCmd();
     } else if (this.mode === 'itunes') {
       if (play) this.playItunes(); else if (this.audio) this.audio.pause();
     } else if (play && this.state.playing) {
       this.setState({ playing: false });
     }
   }
-  pauseActive() { if (this.mode === 'spotify') { pausePlayback(); this.spPaused = true; } else if (this.audio) this.audio.pause(); }
+  pauseActive() { if (this.mode === 'spotify') { pausePlayback(); this.spPaused = true; this.guardCmd(); } else if (this.audio) this.audio.pause(); }
   setPlaying(play) {
     this.setState({ playing: play });
     this.applyPlay(play);
@@ -518,7 +590,9 @@ export default class App extends Component {
     if (this.mode === 'spotify' && this.usingSpotify(tr)) {
       if (!this.spPaused) {
         this.pos = Math.min(dur || this.pos, this.spBase + (performance.now() / 1000 - this.spBaseT));
-        if (dur && this.pos >= dur - 1.2) this._nearEnd = true;
+        // Arm end-detection only while the user wants playback, so the device-idle
+        // path in pollState can advance — never when paused.
+        if (dur && this.state.playing && this.pos >= dur - 2) this._nearEnd = true;
       } else {
         this.pos = this.spBase;
       }
@@ -577,7 +651,7 @@ export default class App extends Component {
     const s = this.state, n = this.currentPl().songs.length;
     if (s.repeat === 'one') {
       this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000; this._ended = false; this._nearEnd = false;
-      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) { playUris([this.currentUri], this.deviceId, 0); this.spPaused = false; }
+      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) { playUris([this.currentUri], this.deviceId, 0); this.spPaused = false; this.guardCmd(2500); }
       else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = 0; } catch (e) { /* noop */ } this.playItunes(); }
       return;
     }
@@ -859,7 +933,7 @@ export default class App extends Component {
         if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) {
           seekTo(this.pos * 1000);
           // Don't let the 1s device poll yank the position back while the seek lands.
-          this._playGuardUntil = performance.now() + 1200;
+          this.guardCmd(1200);
         } else if (this.mode === 'itunes' && this.audio) {
           try { this.audio.currentTime = this.pos; } catch (e2) { /* noop */ }
         }
