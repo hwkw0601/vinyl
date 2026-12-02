@@ -162,15 +162,37 @@ export default class App extends Component {
   }
 
   // Once signed in: spin up the in-browser Spotify player (desktop + Premium) so
-  // full tracks play right here, and start polling playback state.
+  // full tracks play right here. Playback state comes from the SDK's own events
+  // (onSpotifyState) — we do NOT poll the Web API (that was hammering it into 429).
   onAuthed() {
     this.setState({ authed: true, noDevice: false });
     this.initSpotifyPlayer();
     this.refreshDevices();
-    clearInterval(this.pollT);
-    this.pollT = setInterval(() => this.pollState(), 1000);
     // Re-resolve the current playlist via Spotify now that we're connected.
     this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
+  }
+  // Drive the clock / play-button / track-end from the SDK's push events — zero
+  // API requests. (Replaces the old 1s getPlayback() poll.)
+  onSpotifyState(st) {
+    if (!st || this.mode !== 'spotify') return;
+    const guarded = this._playGuardUntil && performance.now() < this._playGuardUntil;
+    this.spDur = (st.duration || 0) / 1000;
+    const posSec = (st.position || 0) / 1000;
+    // Natural end of a single track: the SDK reports paused at position 0 after it
+    // was playing past the start. Advance to the next track.
+    if (st.paused && st.position === 0 && this._spWasPlaying && (this._spLastPos || 0) > 1 && !guarded) {
+      this._spWasPlaying = false;
+      this.onEnded();
+      return;
+    }
+    this._spLastPos = posSec;
+    this._spWasPlaying = !st.paused;
+    if (guarded) return;
+    this.spBase = posSec;
+    this.spBaseT = performance.now() / 1000;
+    this.spPaused = st.paused;
+    // Reflect pause/resume that happened on the device side.
+    if (this.state.playing === st.paused) this.setState({ playing: !st.paused });
   }
   // Create the browser-based Spotify player. When it's ready we have a guaranteed
   // device to play on — no "open the Spotify app" needed.
@@ -199,6 +221,7 @@ export default class App extends Component {
         });
       },
       onNotReady: () => { this.setSdk('not_ready'); },
+      onState: (st) => this.onSpotifyState(st),
       onError: (type, msg) => {
         // account_error = not Premium. authentication_error = the saved token is
         // invalid for the SDK (usually it predates the 'streaming' scope); a token
