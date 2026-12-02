@@ -242,6 +242,10 @@ export default class App extends Component {
         this.deviceId = st.device.id;
         if (!this.state.playerReady) this.setState({ playerReady: true, noDevice: false });
       }
+      // Only drive the clock / play-button from the Spotify device while Spotify is
+      // the ACTIVE source. If an iTunes preview is playing (a song Spotify couldn't
+      // resolve), the idle Spotify device must not flip or lock the play button.
+      if (this.mode !== 'spotify') return;
       // While a just-issued play command is still taking effect, don't let a stale
       // snapshot overwrite our position/paused state or flip the play button.
       if (this._playGuardUntil && performance.now() < this._playGuardUntil) return;
@@ -377,11 +381,26 @@ export default class App extends Component {
   // The active playback volume setter (per source).
   setVol(pct) { this._curVol = pct; if (this.mode === 'spotify') setVolumePercent(pct); else if (this.audio) { try { this.audio.volume = Math.max(0, Math.min(1, pct / 100)); } catch (e) { /* noop */ } } }
 
-  enrichList(songs) {
-    (songs || []).forEach((song) => {
-      if (!song || this.srcEnriched(song)) return;
-      this.srcEnrich(song).then((s) => this.onEnriched(s));
-    });
+  // Enrich in small batches (not all at once) so we don't trip Spotify's rate
+  // limit, then retry a couple of times for any that failed (so a transient 429
+  // doesn't leave songs permanently without a cover/uri).
+  enrichList(songs, pass) {
+    const pending = (songs || []).filter((song) => song && !this.srcEnriched(song));
+    if (!pending.length) return;
+    const chunk = 6;
+    const step = (i) => {
+      const slice = pending.slice(i, i + chunk);
+      if (!slice.length) {
+        if ((pass || 0) < 2) {
+          const left = pending.filter((s) => !this.srcEnriched(s));
+          if (left.length) setTimeout(() => this.enrichList(left, (pass || 0) + 1), 1600);
+        }
+        return;
+      }
+      Promise.all(slice.map((song) => this.srcEnrich(song).then((s) => this.onEnriched(s)).catch(() => {})))
+        .then(() => setTimeout(() => step(i + chunk), 220));
+    };
+    step(0);
   }
   onEnriched(song) {
     if (!song) return;

@@ -173,9 +173,22 @@ function pickBest(items, title, artist) {
 }
 
 // Resolve a built-in song (title + artist) to a Spotify track: cover, uri, duration.
-export async function enrichSong(song) {
-  if (!song || song.spEnriched) return song;
+// De-duplicated: concurrent calls for the same song share one request.
+const spInFlight = new Map();
+export function enrichSong(song) {
+  if (!song || song.spEnriched) return Promise.resolve(song);
+  const key = song.id || (song.ar + '|' + song.t);
+  if (spInFlight.has(key)) return spInFlight.get(key);
+  const p = resolveSong(song).finally(() => spInFlight.delete(key));
+  spInFlight.set(key, p);
+  return p;
+}
+async function resolveSong(song) {
   const data = await apiGet('/search?' + new URLSearchParams({ q: `${song.ar} ${song.t}`, type: 'track', limit: '12', market: 'from_token' }));
+  // data === null means the request itself failed (rate limit / network / auth).
+  // Do NOT mark the song enriched in that case, so it retries later instead of
+  // being stuck forever with no cover/uri.
+  if (data === null) return song;
   const items = (data && data.tracks && data.tracks.items) || [];
   const best = pickBest(items, song.t, song.ar) || items[0];
   if (best) {
@@ -185,7 +198,7 @@ export async function enrichSong(song) {
     song.album = best.album && best.album.name;
     if (best.duration_ms) song.d = Math.round(best.duration_ms / 1000);
   }
-  song.spEnriched = true;
+  song.spEnriched = true; // got a definitive response (even if no match)
   return song;
 }
 
