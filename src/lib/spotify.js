@@ -123,21 +123,38 @@ export async function getToken() {
 let lastEnrich = '-';
 export function lastEnrichInfo() { return lastEnrich; }
 
-async function apiGet(path, retry) {
+// Global, PERSISTED rate-limit gate. When Spotify returns 429 we stop making ANY
+// requests until its Retry-After passes — and remember that across reloads, so a
+// page refresh can't re-trigger the penalty (that was keeping 429 alive forever).
+const COOLDOWN_KEY = 'vinyl-archive:sp-cooldown';
+let cooldownUntil = 0;
+try { cooldownUntil = parseInt(localStorage.getItem(COOLDOWN_KEY) || '0', 10) || 0; } catch (e) { cooldownUntil = 0; }
+export function rateCooldownMs() { return Math.max(0, cooldownUntil - Date.now()); }
+export function clearCooldown() { cooldownUntil = 0; try { localStorage.removeItem(COOLDOWN_KEY); } catch (e) { /* noop */ } }
+function setCooldown(sec) {
+  // Respect Retry-After, but cap so a huge value can't lock the user out for hours;
+  // we'll make one gentle attempt after the cap and re-cool if still limited.
+  cooldownUntil = Date.now() + Math.min(Math.max(sec, 5), 300) * 1000;
+  try { localStorage.setItem(COOLDOWN_KEY, String(cooldownUntil)); } catch (e) { /* noop */ }
+}
+
+async function apiGet(path) {
+  // Respect an active cooldown without making a request (and without extending it).
+  const cd = rateCooldownMs();
+  if (cd > 0) { lastEnrich = 'cooldown(' + Math.ceil(cd / 1000) + 's)'; return null; }
   const token = await getToken();
   if (!token) { lastEnrich = 'no-token'; return null; }
   let res;
   try {
     res = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + token } });
   } catch (e) { lastEnrich = 'neterr'; try { console.log('[vinyl] apiGet neterr', path); } catch (e2) { /* */ } return null; }
-  // Rate limited: honor Retry-After once, then try again.
-  if (res.status === 429 && !retry) {
-    const ra = parseInt(res.headers.get('Retry-After') || '2', 10);
-    const waitMs = (isNaN(ra) ? 2 : Math.min(ra, 15)) * 1000 + 300;
-    lastEnrich = 'wait429(' + Math.round(waitMs / 1000) + 's)';
-    try { console.log('[vinyl] 429, waiting', waitMs, 'ms'); } catch (e) { /* */ }
-    await new Promise((r) => setTimeout(r, waitMs));
-    return apiGet(path, true);
+  if (res.status === 429) {
+    const ra = parseInt(res.headers.get('Retry-After') || '30', 10);
+    const sec = isNaN(ra) ? 30 : ra;
+    setCooldown(sec); // STOP all requests for this long — do not retry
+    lastEnrich = 'http429(wait ' + sec + 's)';
+    try { console.log('[vinyl] 429 Retry-After', sec, 's — pausing all requests'); } catch (e) { /* */ }
+    return null;
   }
   if (!res.ok) { lastEnrich = 'http' + res.status; try { console.log('[vinyl] apiGet', res.status, path); } catch (e) { /* */ } return null; }
   return res.json();

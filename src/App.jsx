@@ -9,7 +9,7 @@ import {
 import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, playUris, enrichSong as spEnrich, searchTracks as spSearch,
-  initWebPlayback, transferTo, hasStreaming, lastEnrichInfo
+  initWebPlayback, transferTo, hasStreaming, lastEnrichInfo, rateCooldownMs
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
@@ -400,6 +400,14 @@ export default class App extends Component {
   enrichList(songs, pass) {
     const pending = (songs || []).filter((song) => song && !this.srcEnriched(song));
     if (!pending.length) return;
+    // If Spotify is rate-limiting us, make NO requests — wait out the cooldown and
+    // try again after it ends (reloads also respect it, so we stop poking it).
+    const cd = rateCooldownMs();
+    if (cd > 0) {
+      if ((pass || 0) < 8) setTimeout(() => this.enrichList(pending, (pass || 0) + 1), cd + 1500);
+      this.bump();
+      return;
+    }
     // Resolve the current track first so playback can start quickly.
     const cur = this.currentTrack();
     if (cur) pending.sort((a, b) => (a.id === cur.id ? -1 : b.id === cur.id ? 1 : 0));
@@ -407,14 +415,12 @@ export default class App extends Component {
     const step = (i) => {
       const slice = pending.slice(i, i + chunk);
       if (!slice.length) {
-        if ((pass || 0) < 1) {
-          const left = pending.filter((s) => !this.srcEnriched(s));
-          if (left.length) setTimeout(() => this.enrichList(left, (pass || 0) + 1), 3000);
-        }
+        const left = pending.filter((s) => !this.srcEnriched(s));
+        if (left.length && (pass || 0) < 8) setTimeout(() => this.enrichList(left, (pass || 0) + 1), Math.max(3000, rateCooldownMs() + 1500));
         return;
       }
       Promise.all(slice.map((song) => this.srcEnrich(song).then((s) => this.onEnriched(s)).catch(() => {})))
-        .then(() => setTimeout(() => step(i + chunk), 450));
+        .then(() => setTimeout(() => step(i + chunk), 500));
     };
     step(0);
   }
@@ -1248,6 +1254,7 @@ export default class App extends Component {
       'uri=' + (cur && cur.uri ? 'Y' : 'N'),
       'streaming=' + (hasStreaming() ? 'Y' : 'N'),
       'enr=' + lastEnrichInfo(),
+      'cooldown=' + Math.ceil(rateCooldownMs() / 1000) + 's',
       'sdk=' + (this._sdk || '-')
     ].join('  ');
     return (
