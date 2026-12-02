@@ -191,7 +191,17 @@ export default class App extends Component {
   pollState() {
     if (!this.state.authed) return;
     getPlayback().then((st) => {
-      if (!st) { if (!this.deviceId) this.refreshDevices(); return; }
+      if (!st) {
+        // A single track (played with playUris, no context) usually leaves the
+        // device with no active playback when it finishes, so getPlayback returns
+        // empty. If we were near the end, treat that as the track ending and
+        // advance — otherwise Spotify playback sticks on one song.
+        if (!this._ended && this._nearEnd && this.state.playing) {
+          this._ended = true; this._nearEnd = false; this._endAt = 0; this.onEnded(); return;
+        }
+        if (!this.deviceId) this.refreshDevices();
+        return;
+      }
       if (st.device && st.device.id) {
         this.deviceId = st.device.id;
         if (!this.state.playerReady) this.setState({ playerReady: true, noDevice: false });
@@ -354,7 +364,7 @@ export default class App extends Component {
   loadTrack(song, autoplay) {
     const prevMode = this.mode;
     this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
-    this._ended = false; this._nearEnd = false;
+    this._ended = false; this._nearEnd = false; this._endAt = 0;
     this.currentUri = song && song.uri;
     this.deviceHasTrack = false;
     // Stop the source we're leaving so two tracks never overlap.
@@ -562,8 +572,20 @@ export default class App extends Component {
       if (!this.spPaused) {
         this.pos = Math.min(dur || this.pos, this.spBase + (performance.now() / 1000 - this.spBaseT));
         if (dur && this.pos >= dur - 1.2) this._nearEnd = true;
+        // Safety net: if the clock has sat at the very end for a while and the
+        // device poll hasn't reported the end (idle device, unavailable state),
+        // advance anyway so playback doesn't get stuck on one song.
+        if (dur && this.pos >= dur - 0.35) {
+          if (!this._endAt) this._endAt = performance.now();
+          if (!this._ended && performance.now() - this._endAt > 1800) {
+            this._ended = true; this._nearEnd = false; this._endAt = 0; this.onEnded();
+          }
+        } else if (this._endAt) {
+          this._endAt = 0;
+        }
       } else {
         this.pos = this.spBase;
+        this._endAt = 0;
       }
     } else if (this.mode === 'itunes' && this.audio) {
       const ac = this.audio.currentTime || 0;
