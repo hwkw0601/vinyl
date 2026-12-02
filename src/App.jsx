@@ -8,8 +8,7 @@ import {
 } from './lib/art.js';
 import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
-  getDevices, getPlayback, playUris, resumePlayback, pausePlayback, seekTo,
-  setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch,
+  getDevices, playUris, enrichSong as spEnrich, searchTracks as spSearch,
   initWebPlayback, transferTo, hasStreaming, lastEnrichInfo
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
@@ -166,8 +165,7 @@ export default class App extends Component {
   // (onSpotifyState) — we do NOT poll the Web API (that was hammering it into 429).
   onAuthed() {
     this.setState({ authed: true, noDevice: false });
-    this.initSpotifyPlayer();
-    this.refreshDevices();
+    this.initSpotifyPlayer(); // the SDK provides the device (onReady); no device poll
     // Re-resolve the current playlist via Spotify now that we're connected.
     this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
   }
@@ -268,30 +266,6 @@ export default class App extends Component {
       }
     }).catch(() => {});
   }
-  // Poll the controlled device's state to drive the clock and detect track end.
-  pollState() {
-    if (!this.state.authed) return;
-    getPlayback().then((st) => {
-      if (!st) { if (!this.deviceId) this.refreshDevices(); return; }
-      if (st.device && st.device.id) {
-        this.deviceId = st.device.id;
-        if (!this.state.playerReady) this.setState({ playerReady: true, noDevice: false });
-      }
-      // Only drive the clock / play-button from the Spotify device while Spotify is
-      // the ACTIVE source. If an iTunes preview is playing (a song Spotify couldn't
-      // resolve), the idle Spotify device must not flip or lock the play button.
-      if (this.mode !== 'spotify') return;
-      // While a just-issued play command is still taking effect, don't let a stale
-      // snapshot overwrite our position/paused state or flip the play button.
-      if (this._playGuardUntil && performance.now() < this._playGuardUntil) return;
-      if (st.item && st.item.duration_ms) this.spDur = st.item.duration_ms / 1000;
-      this.spBase = (st.progress_ms || 0) / 1000;
-      this.spBaseT = performance.now() / 1000;
-      this.spPaused = !st.is_playing;
-      if (!st.is_playing && this._nearEnd && !this._ended) { this._ended = true; this._nearEnd = false; this.onEnded(); return; }
-      if (this.state.playing === !st.is_playing) this.setState({ playing: !!st.is_playing });
-    }).catch(() => {});
-  }
 
   // Ingest the live shared library. The first time the collection is empty we seed
   // it with the built-in defaults so every playlist lives in the cloud (and is
@@ -339,16 +313,9 @@ export default class App extends Component {
         prev.screen !== s.screen) {
       this.schedulePersist();
     }
-    // Archives disc preview: play the selected disc's first song (looping),
-    // fading between selections. Stops when leaving Archives.
-    if (s.screen === 'archives') {
-      if (prev.sel !== s.sel || prev.screen !== 'archives') {
-        if (s.sel >= 0) this.previewDisc(s.playlists[s.sel]);
-        else this.stopPreview();
-      }
-    } else if (prev.screen === 'archives') {
-      this.stopPreview();
-    }
+    // No audio while choosing a disc — it previously played an iTunes 30s clip,
+    // which fought the Spotify source. Just keep the preview element silent.
+    if (prev.sel !== s.sel || prev.screen !== s.screen) this.stopPreview();
   }
 
   componentWillUnmount() {
@@ -416,8 +383,16 @@ export default class App extends Component {
   srcEnriched(song) { return isAuthed() ? !!(song && song.spEnriched) : !!(song && song.itEnriched); }
   // Can this track play in full via Spotify right now?
   usingSpotify(song) { return !!(this.state.authed && this.state.playerReady && this.deviceId && song && song.uri); }
-  // The active playback volume setter (per source).
-  setVol(pct) { this._curVol = pct; if (this.mode === 'spotify') setVolumePercent(pct); else if (this.audio) { try { this.audio.volume = Math.max(0, Math.min(1, pct / 100)); } catch (e) { /* noop */ } } }
+  // Is the in-browser Spotify player available for full playback right now?
+  spReady() { return !!(isAuthed() && hasStreaming() && this.state.playerReady && this.sdkDeviceId && this.spPlayer); }
+  // The active playback volume setter. Spotify uses the SDK's LOCAL setVolume (no
+  // API request); iTunes uses the <audio> element.
+  setVol(pct) {
+    this._curVol = pct;
+    const v = Math.max(0, Math.min(1, pct / 100));
+    if (this.mode === 'spotify') { if (this.spPlayer) { try { this.spPlayer.setVolume(v); } catch (e) { /* noop */ } } }
+    else if (this.audio) { try { this.audio.volume = v; } catch (e) { /* noop */ } }
+  }
 
   // Enrich in small batches (not all at once) so we don't trip Spotify's rate
   // limit, then retry a couple of times for any that failed (so a transient 429
@@ -457,29 +432,32 @@ export default class App extends Component {
     this.bump();
   }
 
-  // ---------- playback (Spotify Connect, or iTunes <audio> fallback) ----------
+  // ---------- playback (Spotify full-track via SDK, or iTunes 30s fallback) ----------
+  // Source rule: when Spotify is connected we play ONLY full Spotify tracks (never
+  // a 30s preview — if a track's uri isn't resolved yet we wait in mode 'none' and
+  // onEnriched starts it). iTunes 30s previews are used only when Spotify is not
+  // available (logged out / not Premium).
   loadTrack(song, autoplay) {
     const prevMode = this.mode;
     this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
-    this._ended = false; this._nearEnd = false;
+    this._ended = false; this._nearEnd = false; this._spWasPlaying = false; this._spLastPos = 0;
     this.currentUri = song && song.uri;
     this.deviceHasTrack = false;
+    const spAvail = this.spReady();
     // Stop the source we're leaving so two tracks never overlap.
-    if (prevMode === 'spotify' && !this.usingSpotify(song)) { pausePlayback(); this.spPaused = true; }
-    if (prevMode === 'itunes' && this.audio && !(song && song.preview && !this.usingSpotify(song))) { this.audio.pause(); }
+    if (prevMode === 'spotify' && !this.usingSpotify(song)) { if (this.spPlayer) { try { this.spPlayer.pause(); } catch (e) { /* noop */ } } this.spPaused = true; }
+    if (prevMode === 'itunes' && this.audio && (spAvail || !(song && song.preview))) { this.audio.pause(); }
 
     if (this.usingSpotify(song)) {
       this.mode = 'spotify'; this.spDur = song ? song.d : 0; this.spPaused = !autoplay;
-      // Play THIS song directly (don't route through applyPlay, which reads the
-      // not-yet-updated current track and would play the previous song).
       if (autoplay) {
         this.deviceHasTrack = true;
+        playUris([song.uri], this.deviceId, 0); // the one API call needed to start a track
         this.setVol(this.state.volume);
-        playUris([song.uri], this.deviceId, 0);
         this.spPaused = false; this.spBaseT = performance.now() / 1000;
-        this._playGuardUntil = performance.now() + 2500; // ignore stale poll state while it loads
+        this._playGuardUntil = performance.now() + 2500;
       }
-    } else if (song && song.preview) {
+    } else if (!spAvail && song && song.preview) {
       this.mode = 'itunes'; this.spDur = 30; this.spPaused = !autoplay;
       if (this.audio) {
         if (this.audio.src !== song.preview) this.audio.src = song.preview;
@@ -488,6 +466,7 @@ export default class App extends Component {
         if (autoplay) this.playItunes();
       }
     } else {
+      // Spotify connected but this track's uri isn't ready yet → wait (no preview).
       this.mode = 'none'; this.spDur = song ? song.d : 0; this.spPaused = true;
       if (this.audio) this.audio.removeAttribute('src');
     }
@@ -504,84 +483,46 @@ export default class App extends Component {
   applyPlay(play) {
     if (this.mode === 'spotify') {
       const song = this.currentTrack();
-      if (!play) { pausePlayback(); this.spPaused = true; return; }
+      if (!play) { if (this.spPlayer) { try { this.spPlayer.pause(); } catch (e) { /* noop */ } } this.spPaused = true; this._playGuardUntil = performance.now() + 1200; return; }
       if (!this.usingSpotify(song)) { if (this.state.playing) this.setState({ playing: false }); return; }
+      // Start via the API only if the device hasn't loaded this track yet; otherwise
+      // resume locally through the SDK (no API request).
       if (!this.deviceHasTrack) { this.deviceHasTrack = true; playUris([song.uri], this.deviceId, 0); }
-      else resumePlayback(this.deviceId);
-      this.spPaused = false; this.spBaseT = performance.now() / 1000;
+      else if (this.spPlayer) { try { this.spPlayer.resume(); } catch (e) { /* noop */ } }
+      this.spPaused = false; this.spBaseT = performance.now() / 1000; this._playGuardUntil = performance.now() + 1200;
     } else if (this.mode === 'itunes') {
       if (play) this.playItunes(); else if (this.audio) this.audio.pause();
     } else if (play && this.state.playing) {
       this.setState({ playing: false });
     }
   }
-  pauseActive() { if (this.mode === 'spotify') { pausePlayback(); this.spPaused = true; } else if (this.audio) this.audio.pause(); }
+  pauseActive() { if (this.mode === 'spotify') { if (this.spPlayer) { try { this.spPlayer.pause(); } catch (e) { /* noop */ } } this.spPaused = true; } else if (this.audio) this.audio.pause(); }
   setPlaying(play) {
     this.setState({ playing: play });
     this.applyPlay(play);
     if (play) this.setVol(this.state.volume);
   }
 
-  // ---------- Archives disc preview (looping 30s clip with fade in/out) ----------
-  previewDisc(pl) {
-    if (!pl || !this.prev) return;
-    const first = SONG[pl.songs[0]];
-    if (!first) { this.stopPreview(); return; }
-    this._previewId = pl.id;
-    const start = () => {
-      if (this._previewId !== pl.id || this.state.screen !== 'archives') return;
-      if (!first.preview) return; // no clip available (e.g. not on iTunes)
-      this.crossfadePreview(first.preview);
-    };
-    if (first.preview) start();
-    else itEnrich(first).then(() => { this.onEnriched(first); start(); });
-  }
-  previewRamp(target, step, done) {
+  // Keep the (now unused) preview element silent.
+  stopPreview() {
     const a = this.prev; if (!a) return;
     clearInterval(this._prevFade);
-    this._prevFade = setInterval(() => {
-      let v = a.volume + step;
-      if ((step > 0 && v >= target) || (step < 0 && v <= target)) { v = target; clearInterval(this._prevFade); if (done) done(); }
-      try { a.volume = Math.max(0, Math.min(1, v)); } catch (e) { /* noop */ }
-    }, 40);
-  }
-  crossfadePreview(src) {
-    const a = this.prev; if (!a) return;
-    const vol = this.state.volume / 100;
-    const switchIn = () => {
-      try { a.src = src; a.currentTime = 0; a.volume = 0; const p = a.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* noop */ }
-      this.previewRamp(vol, 0.08);
-    };
-    if (a.src && !a.paused) this.previewRamp(0, -0.12, switchIn);
-    else switchIn();
-  }
-  stopPreview() {
-    this._previewId = null;
-    const a = this.prev; if (!a) return;
-    this.previewRamp(0, -0.14, () => { try { a.pause(); } catch (e) { /* noop */ } });
+    try { a.pause(); a.removeAttribute('src'); } catch (e) { /* noop */ }
   }
 
-  // Volume fade: smooth rAF for <audio>, stepped REST calls for Spotify Connect.
+  // Smooth volume fade via rAF. Both sources set volume LOCALLY (SDK for Spotify,
+  // <audio> for iTunes) — no Spotify API requests.
   fadeAudio(toPercent, ms, done) {
     clearTimeout(this._fadeT); cancelAnimationFrame(this._fadeRaf);
     const from = this._curVol != null ? this._curVol : this.state.volume;
-    if (this.mode === 'itunes' && this.audio) {
-      const start = performance.now();
-      const stepA = (t) => {
-        const k = ms <= 0 ? 1 : Math.min(1, (t - start) / ms);
-        const v = Math.max(0, Math.min(100, from + (toPercent - from) * k));
-        this._curVol = v; try { this.audio.volume = v / 100; } catch (e) { /* noop */ }
-        if (k < 1) this._fadeRaf = requestAnimationFrame(stepA); else if (done) done();
-      };
-      this._fadeRaf = requestAnimationFrame(stepA); return;
-    }
-    const steps = 6; const dv = (toPercent - from) / steps; let i = 0;
-    const stepB = () => {
-      i++; const v = Math.max(0, Math.min(100, from + dv * i));
-      this._curVol = v; setVolumePercent(v);
-      if (i < steps) this._fadeT = setTimeout(stepB, ms / steps); else if (done) done();
+    const start = performance.now();
+    const step = (t) => {
+      const k = ms <= 0 ? 1 : Math.min(1, (t - start) / ms);
+      const v = Math.max(0, Math.min(100, from + (toPercent - from) * k));
+      this.setVol(v);
+      if (k < 1) this._fadeRaf = requestAnimationFrame(step); else if (done) done();
     };
-    this._fadeT = setTimeout(stepB, ms / steps);
+    this._fadeRaf = requestAnimationFrame(step);
   }
   fadeInAndPlay() {
     const tr = this.currentTrack();
@@ -694,8 +635,8 @@ export default class App extends Component {
   onEnded() {
     const s = this.state, n = this.currentPl().songs.length;
     if (s.repeat === 'one') {
-      this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000; this._ended = false; this._nearEnd = false;
-      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) { playUris([this.currentUri], this.deviceId, 0); this.spPaused = false; }
+      this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000; this._ended = false; this._nearEnd = false; this._spWasPlaying = false; this._spLastPos = 0;
+      if (this.mode === 'spotify' && this.spPlayer) { try { this.spPlayer.seek(0); this.spPlayer.resume(); } catch (e) { /* noop */ } this.spPaused = false; this._playGuardUntil = performance.now() + 1200; }
       else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = 0; } catch (e) { /* noop */ } this.playItunes(); }
       return;
     }
@@ -718,7 +659,7 @@ export default class App extends Component {
   prevTrack() {
     if (this.pos > 3) {
       this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
-      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) seekTo(0);
+      if (this.mode === 'spotify' && this.spPlayer) { try { this.spPlayer.seek(0); } catch (e) { /* noop */ } }
       else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = 0; } catch (e) { /* noop */ } }
       this.setState({ sec: 0 }); return;
     }
@@ -987,9 +928,8 @@ export default class App extends Component {
         this.pos = (Number(e.target.value) / 1000) * dur;
         this.spBase = this.pos; this.spBaseT = performance.now() / 1000;
         this._seekUntil = performance.now() + 700;
-        if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) {
-          seekTo(this.pos * 1000);
-          // Don't let the 1s device poll yank the position back while the seek lands.
+        if (this.mode === 'spotify' && this.spPlayer) {
+          try { this.spPlayer.seek(Math.round(this.pos * 1000)); } catch (e2) { /* noop */ }
           this._playGuardUntil = performance.now() + 1200;
         } else if (this.mode === 'itunes' && this.audio) {
           try { this.audio.currentTime = this.pos; } catch (e2) { /* noop */ }
