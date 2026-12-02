@@ -1007,19 +1007,20 @@ export default class App extends Component {
     const q = s.query.trim();
 
     // ---------- lyrics ----------
+    // Sync only makes sense with full Spotify playback; with 30s iTunes previews
+    // the position doesn't match the song, so show plain (unsynced) lyrics.
     let lyricsLines = null, lyricsActive = -1, lyricsSynced = false;
     if (s.lyrics) {
-      if (s.lyrics.synced && s.lyrics.synced.length) {
+      if (s.authed && s.lyrics.synced && s.lyrics.synced.length) {
         lyricsSynced = true;
         const pos = this.pos || s.sec;
         let act = -1;
         for (let i = 0; i < s.lyrics.synced.length; i++) { if (s.lyrics.synced[i].time <= pos + 0.3) act = i; else break; }
         lyricsActive = act;
         lyricsLines = s.lyrics.synced.map((ln, i) => ({ text: ln.text, active: i === act }));
-      } else if (s.lyrics.plain) {
-        lyricsLines = s.lyrics.plain.split('\n').map((t) => ({ text: t, active: false }));
       } else {
-        lyricsLines = [];
+        const plain = s.lyrics.plain || (s.lyrics.synced ? s.lyrics.synced.map((l) => l.text).join('\n') : '');
+        lyricsLines = plain ? plain.split('\n').map((t) => ({ text: t, active: false })) : [];
       }
     }
 
