@@ -137,7 +137,7 @@ a:hover { color: #FFFFFF; }
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: calc(env(safe-area-inset-top) + 8px) 18px 20px;
+  padding: calc(env(safe-area-inset-top) + 28px) 18px 20px;
 }
 .m-scroll::-webkit-scrollbar { width: 0; }
 .m-dock {
