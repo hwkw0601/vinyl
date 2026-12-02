@@ -386,8 +386,11 @@ export default class App extends Component {
   }
 
   // ---------- music source: Spotify when connected, else iTunes 30s previews ----------
-  srcEnrich(song) { return this.state.authed ? spEnrich(song) : itEnrich(song); }
-  srcEnriched(song) { return this.state.authed ? !!(song && song.spEnriched) : !!(song && song.itEnriched); }
+  // Use isAuthed() (token presence, synchronous) rather than this.state.authed,
+  // which lags a tick behind setState — otherwise enrichment right after login
+  // runs against iTunes instead of Spotify and tracks never get their uri.
+  srcEnrich(song) { return isAuthed() ? spEnrich(song) : itEnrich(song); }
+  srcEnriched(song) { return isAuthed() ? !!(song && song.spEnriched) : !!(song && song.itEnriched); }
   // Can this track play in full via Spotify right now?
   usingSpotify(song) { return !!(this.state.authed && this.state.playerReady && this.deviceId && song && song.uri); }
   // The active playback volume setter (per source).
