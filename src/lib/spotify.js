@@ -196,11 +196,30 @@ function pickBest(items, title, artist) {
   return bestScore >= 4 ? best : null;
 }
 
+// Persistent cache of resolved tracks (id -> {uri,cover,album,d}), so a page
+// refresh reuses earlier results instead of re-hitting the Spotify API — which is
+// what was keeping the rate limit (429) alive across reloads.
+const CACHE_KEY = 'vinyl-archive:sp-cache:v1';
+let spCache = {};
+try { spCache = JSON.parse(localStorage.getItem(CACHE_KEY)) || {}; } catch (e) { spCache = {}; }
+let saveT = null;
+function saveCache() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify(spCache)); } catch (e) { /* noop */ } }, 400); }
+function applyCache(song, c) {
+  if (c.uri) song.uri = c.uri;
+  if (c.cover) song.cover = c.cover;
+  if (c.album) song.album = c.album;
+  if (c.d) song.d = c.d;
+  song.spEnriched = true;
+  return song;
+}
+
 // Resolve a built-in song (title + artist) to a Spotify track: cover, uri, duration.
 // De-duplicated: concurrent calls for the same song share one request.
 const spInFlight = new Map();
 export function enrichSong(song) {
   if (!song || song.spEnriched) return Promise.resolve(song);
+  // Reuse a previously resolved result (survives reloads) — no network call.
+  if (song.id && spCache[song.id] && spCache[song.id].uri) { lastEnrich = 'cache'; return Promise.resolve(applyCache(song, spCache[song.id])); }
   const key = song.id || (song.ar + '|' + song.t);
   if (spInFlight.has(key)) return spInFlight.get(key);
   const p = resolveSong(song).finally(() => spInFlight.delete(key));
@@ -222,6 +241,8 @@ async function resolveSong(song) {
     song.album = best.album && best.album.name;
     if (best.duration_ms) song.d = Math.round(best.duration_ms / 1000);
     lastEnrich = 'ok(' + items.length + ')';
+    // Cache the result so future reloads don't re-search (avoids the 429 loop).
+    if (song.id) { spCache[song.id] = { uri: song.uri, cover: song.cover, album: song.album, d: song.d }; saveCache(); }
   } else {
     lastEnrich = 'nomatch(' + items.length + ')';
   }
