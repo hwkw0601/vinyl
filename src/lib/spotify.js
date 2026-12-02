@@ -7,21 +7,23 @@
 // redirectUri() in your Spotify app (for local dev: http://127.0.0.1:5173/).
 
 // Spotify Client ID. A Client ID is public (it is sent in the authorize URL), so
-// it is safe to commit; an env var VITE_SPOTIFY_CLIENT_ID overrides it if set.
-// Hardcoded (not read from the Netlify env var) so a stale VITE_SPOTIFY_CLIENT_ID
-// on the host can't override it. A Client ID is public, so it is safe to commit.
+// it is safe to commit. Hardcoded as the single source of truth so a stale build
+// env var (e.g. an old VITE_SPOTIFY_CLIENT_ID on the host) can't override it.
 const CLIENT_ID = '9d337e8fced94096a3303ded9d4827cb';
-// Spotify Connect scopes: control playback on the user's own devices (e.g. the
-// Spotify app on their iPad). Works on mobile, unlike the Web Playback SDK.
+// Scopes. `streaming` is required for the Web Playback SDK (the in-browser
+// player). The rest allow reading/controlling playback state. NOTE: adding a
+// scope means an existing login must reconnect to grant it.
 const SCOPES = [
+  'streaming',
   'user-read-email',
   'user-read-private',
   'user-read-playback-state',
   'user-modify-playback-state',
   'user-read-currently-playing'
 ].join(' ');
-// Versioned so the old Client ID's saved token is ignored (otherwise it would
-// break search/import). Kept because it is what makes the new Client ID usable.
+// Storage key is versioned: bumping it invalidates tokens saved under a previous
+// Client ID / scope set, so everyone gets a clean reconnect (new app + the new
+// 'streaming' scope) instead of silently falling back to 30s previews.
 const TOKEN_KEY = 'vinyl-archive:sp-tokens:v2';
 const VERIFIER_KEY = 'vinyl-archive:sp-verifier';
 
@@ -138,15 +140,48 @@ export async function searchTracks(query, limit = 10) {
   return items.map(mapTrack).filter(Boolean);
 }
 
+// Normalize a title/artist for fuzzy comparison.
+function norm(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, ' ')          // drop "(feat. …)" etc.
+    .replace(/\b(feat|ft|with)\b\.?/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+// Score how well a Spotify track matches the wanted title + artist. Higher = better.
+function scoreMatch(it, title, artist) {
+  const rt = norm(it.name);
+  const ra = norm((it.artists || []).map((a) => a.name).join(' '));
+  const nt = norm(title), na = norm(artist);
+  let s = 0;
+  if (rt === nt) s += 6; else if (rt.startsWith(nt) || nt.startsWith(rt)) s += 4; else if (rt.includes(nt) || nt.includes(rt)) s += 2;
+  if (ra === na) s += 6; else if (ra.includes(na) || na.includes(ra)) s += 4;
+  if (it.album && it.album.images && it.album.images.length) s += 1; // has artwork
+  // Penalize karaoke / tribute / cover versions that pollute common-word searches.
+  if (/karaoke|tribute|cover|made famous|originally performed|instrumental/i.test((it.name || '') + ' ' + (it.album ? it.album.name : ''))) s -= 8;
+  return s;
+}
+function pickBest(items, title, artist) {
+  let best = null, bestScore = -1e9;
+  for (const it of items || []) {
+    const sc = scoreMatch(it, title, artist);
+    if (sc > bestScore) { bestScore = sc; best = it; }
+  }
+  // Require at least a partial match; otherwise don't trust it.
+  return bestScore >= 4 ? best : null;
+}
+
 // Resolve a built-in song (title + artist) to a Spotify track: cover, uri, duration.
 export async function enrichSong(song) {
   if (!song || song.spEnriched) return song;
-  const data = await apiGet('/search?' + new URLSearchParams({ q: `${song.ar} ${song.t}`, type: 'track', limit: '5', market: 'from_token' }));
-  const best = data && data.tracks && data.tracks.items && data.tracks.items[0];
+  const data = await apiGet('/search?' + new URLSearchParams({ q: `${song.ar} ${song.t}`, type: 'track', limit: '12', market: 'from_token' }));
+  const items = (data && data.tracks && data.tracks.items) || [];
+  const best = pickBest(items, song.t, song.ar) || items[0];
   if (best) {
     const imgs = (best.album && best.album.images) || [];
     song.uri = best.uri;
-    song.cover = imgs.length ? imgs[0].url : song.cover || null;
+    if (imgs.length) song.cover = imgs[0].url; else if (!song.cover) song.cover = null;
     song.album = best.album && best.album.name;
     if (best.duration_ms) song.d = Math.round(best.duration_ms / 1000);
   }
@@ -205,3 +240,44 @@ export function resumePlayback(deviceId) {
 export function pausePlayback() { return apiSend('PUT', '/me/player/pause'); }
 export function seekTo(ms) { return apiSend('PUT', '/me/player/seek?' + new URLSearchParams({ position_ms: String(Math.max(0, Math.round(ms))) })); }
 export function setVolumePercent(v) { return apiSend('PUT', '/me/player/volume?' + new URLSearchParams({ volume_percent: String(Math.max(0, Math.min(100, Math.round(v)))) })); }
+
+// ---------- Web Playback SDK (an in-browser Spotify player) ----------
+// This turns the web page itself into a Spotify "device", so full tracks play
+// right here with no separate Spotify app. Works in desktop browsers with a
+// Premium account; it is NOT supported in iOS/iPadOS Safari.
+let sdkLoading = null;
+function loadSdk() {
+  if (window.Spotify && window.Spotify.Player) return Promise.resolve();
+  if (sdkLoading) return sdkLoading;
+  sdkLoading = new Promise((resolve, reject) => {
+    const prev = window.onSpotifyWebPlaybackSDKReady;
+    window.onSpotifyWebPlaybackSDKReady = () => { if (prev) { try { prev(); } catch (e) { /* noop */ } } resolve(); };
+    const s = document.createElement('script');
+    s.src = 'https://sdk.scdn.co/spotify-player.js';
+    s.async = true;
+    s.onerror = () => { sdkLoading = null; reject(new Error('Spotify SDK failed to load')); };
+    document.head.appendChild(s);
+  });
+  return sdkLoading;
+}
+
+// Create and connect the in-browser player. Resolves with the player instance
+// (or null if not logged in). Handlers fire with the device id when it is ready,
+// on every state change, and on errors (account_error = not Premium).
+export async function initWebPlayback({ name = 'Vinyl Archive', volume = 0.8, onReady, onNotReady, onState, onError } = {}) {
+  if (!(await getToken())) return null;
+  await loadSdk();
+  const player = new window.Spotify.Player({
+    name,
+    volume,
+    getOAuthToken: (cb) => { getToken().then((t) => { if (t) cb(t); }); }
+  });
+  player.addListener('ready', ({ device_id }) => { if (onReady) onReady(device_id); });
+  player.addListener('not_ready', ({ device_id }) => { if (onNotReady) onNotReady(device_id); });
+  if (onState) player.addListener('player_state_changed', (st) => onState(st));
+  ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach((ev) => {
+    player.addListener(ev, (e) => { if (onError) onError(ev, e && e.message); });
+  });
+  player.connect();
+  return player;
+}
