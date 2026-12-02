@@ -9,7 +9,8 @@ import {
 import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, getPlayback, playUris, resumePlayback, pausePlayback, seekTo,
-  setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch
+  setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch,
+  initWebPlayback, transferTo
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
@@ -121,7 +122,15 @@ export default class App extends Component {
     this.prev = prev;
 
     // Subtle click sound on any button press.
-    this._clickHandler = (e) => { const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick(); };
+    this._clickHandler = (e) => {
+      // Unlock the SDK's audio element on the first user gesture (needed by
+      // stricter autoplay policies) so full-track playback can start.
+      if (this.spPlayer && this.spPlayer.activateElement && !this._sdkActivated) {
+        this._sdkActivated = true;
+        try { this.spPlayer.activateElement(); } catch (err) { /* noop */ }
+      }
+      const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick();
+    };
     window.addEventListener('pointerdown', this._clickHandler, true);
 
     const first = this.currentTrack();
@@ -152,22 +161,55 @@ export default class App extends Component {
     }
   }
 
-  // Once signed in: find a Spotify device to control and start polling its state.
+  // Once signed in: spin up the in-browser Spotify player (desktop + Premium) so
+  // full tracks play right here, and start polling playback state.
   onAuthed() {
-    this.setState({ authed: true });
+    this.setState({ authed: true, noDevice: false });
+    this.initSpotifyPlayer();
     this.refreshDevices();
     clearInterval(this.pollT);
     this.pollT = setInterval(() => this.pollState(), 1000);
     this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
     this.enrichList(SONGS);
   }
-  // Pick a device to control (the Spotify app on the iPad, a desktop, etc.).
+  // Create the browser-based Spotify player. When it's ready we have a guaranteed
+  // device to play on — no "open the Spotify app" needed.
+  initSpotifyPlayer() {
+    if (this.spPlayer || this._sdkInit || !spotifyConfigured()) return;
+    this._sdkInit = true; // suppress the "no device" nag while the player loads
+    initWebPlayback({
+      volume: Math.max(0, Math.min(1, this.state.volume / 100)),
+      onReady: (deviceId) => {
+        this.sdkDeviceId = deviceId;
+        this.deviceId = deviceId;
+        transferTo(deviceId, false); // make our in-browser player the active device
+        this.setState({ playerReady: true, noDevice: false, premiumError: false });
+        // If the user already pressed play, start on the new device now.
+        if (this.state.playing) {
+          const cur = this.currentTrack();
+          if (cur && cur.uri) { if (this.audio) this.audio.pause(); this.loadTrack(cur, true); }
+        }
+      },
+      onNotReady: () => { /* tab backgrounded etc.; keep the id, it comes back */ },
+      onError: (type) => {
+        // account_error = not Premium; auth/init errors mean the SDK can't run here.
+        this._sdkInit = false;
+        if (type === 'account_error') this.setState({ premiumError: true });
+      }
+    }).then((p) => { if (p) this.spPlayer = p; else this._sdkInit = false; }).catch(() => { this._sdkInit = false; });
+  }
+  // Fallback device discovery (e.g. controlling the Spotify app). The in-browser
+  // SDK device is preferred when present.
   refreshDevices() {
     getDevices().then((list) => {
       this.devices = list || [];
-      const active = this.devices.find((d) => d.is_active) || this.devices[0];
-      this.deviceId = active ? active.id : null;
-      this.setState({ playerReady: !!this.deviceId, noDevice: this.devices.length === 0 });
+      const active = (this.sdkDeviceId && this.devices.find((d) => d.id === this.sdkDeviceId)) ||
+        this.devices.find((d) => d.is_active) || this.devices[0];
+      this.deviceId = this.sdkDeviceId || (active ? active.id : null);
+      this.setState({
+        playerReady: !!this.deviceId,
+        noDevice: this.devices.length === 0 && !this.sdkDeviceId && !this._sdkInit
+      });
       // A Spotify device just became available — upgrade current playback from iTunes.
       if (this.deviceId && this.state.playing && this.mode !== 'spotify') {
         const cur = this.currentTrack();
@@ -271,6 +313,7 @@ export default class App extends Component {
     clearInterval(this._prevFade);
     if (this.prev) { try { this.prev.pause(); this.prev.removeAttribute('src'); } catch (e) { /* noop */ } }
     if (this._clickHandler) window.removeEventListener('pointerdown', this._clickHandler, true);
+    if (this.spPlayer) { try { this.spPlayer.disconnect(); } catch (e) { /* noop */ } }
     if (this.unsub) this.unsub();
   }
 
@@ -885,7 +928,12 @@ export default class App extends Component {
         this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
       },
       spotifyLogin: () => spLogin(),
-      spotifyLogout: () => { spLogout(); clearInterval(this.pollT); this.deviceId = null; this.setState({ authed: false, playerReady: false, playing: false, noDevice: false }); },
+      spotifyLogout: () => {
+        spLogout(); clearInterval(this.pollT);
+        if (this.spPlayer) { try { this.spPlayer.disconnect(); } catch (e) { /* noop */ } }
+        this.spPlayer = null; this._sdkInit = false; this._sdkActivated = false; this.sdkDeviceId = null; this.deviceId = null;
+        this.setState({ authed: false, playerReady: false, playing: false, noDevice: false, premiumError: false });
+      },
       spotifyRetryDevices: () => this.refreshDevices(),
       onCreator: (e) => this.setDraft({ creator: String(e.target.value).slice(0, 40) }),
       onPasscode: (e) => this.setDraft({ passcode: String(e.target.value).replace(/\D/g, '').slice(0, 6) }),
