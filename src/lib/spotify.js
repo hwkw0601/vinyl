@@ -21,7 +21,10 @@ const SCOPES = [
   'user-modify-playback-state',
   'user-read-currently-playing'
 ].join(' ');
-const TOKEN_KEY = 'vinyl-archive:sp-tokens';
+// Storage key is versioned: bumping it invalidates tokens saved under a previous
+// Client ID / scope set, so everyone gets a clean reconnect (new app + the new
+// 'streaming' scope) instead of silently falling back to 30s previews.
+const TOKEN_KEY = 'vinyl-archive:sp-tokens:v2';
 const VERIFIER_KEY = 'vinyl-archive:sp-verifier';
 
 export function spotifyConfigured() { return !!CLIENT_ID; }

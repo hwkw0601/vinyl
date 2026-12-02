@@ -182,6 +182,7 @@ export default class App extends Component {
       onReady: (deviceId) => {
         this.sdkDeviceId = deviceId;
         this.deviceId = deviceId;
+        try { sessionStorage.removeItem('vinyl:sp-reauth'); } catch (e) { /* noop */ }
         transferTo(deviceId, false); // make our in-browser player the active device
         this.setState({ playerReady: true, noDevice: false, premiumError: false });
         // If the user already pressed play, start on the new device now.
@@ -192,11 +193,24 @@ export default class App extends Component {
       },
       onNotReady: () => { /* tab backgrounded etc.; keep the id, it comes back */ },
       onError: (type) => {
-        // account_error = not Premium; auth/init errors mean the SDK can't run here.
+        // account_error = not Premium; authentication_error usually means the saved
+        // token lacks the new 'streaming' scope (a refresh keeps old scopes), so a
+        // fresh authorize is the only fix — do it once automatically.
         this._sdkInit = false;
         if (type === 'account_error') this.setState({ premiumError: true });
+        else if (type === 'authentication_error') this.reauthSpotify();
       }
     }).then((p) => { if (p) this.spPlayer = p; else this._sdkInit = false; }).catch(() => { this._sdkInit = false; });
+  }
+  // Re-authorize with Spotify to pick up the 'streaming' scope. Guarded to run at
+  // most once per session so it can't loop; if it's already been tried, we just
+  // keep the 30s-preview fallback.
+  reauthSpotify() {
+    let tried = false;
+    try { tried = sessionStorage.getItem('vinyl:sp-reauth') === '1'; } catch (e) { /* noop */ }
+    if (tried) { this.setState({ needsReconnect: true }); return; }
+    try { sessionStorage.setItem('vinyl:sp-reauth', '1'); } catch (e) { /* noop */ }
+    spLogin();
   }
   // Fallback device discovery (e.g. controlling the Spotify app). The in-browser
   // SDK device is preferred when present.
@@ -786,11 +800,16 @@ export default class App extends Component {
     this.setState({ searching: true });
     this.searchT = setTimeout(() => {
       const token = (this.searchToken = (this.searchToken || 0) + 1);
-      const doSearch = this.state.authed ? spSearch : itSearch;
-      doSearch(q, 8).then((tracks) => {
+      // Prefer Spotify when connected, but fall back to iTunes if it errors or
+      // returns nothing, so search never comes back empty on a Spotify hiccup.
+      const primary = this.state.authed ? spSearch : itSearch;
+      const run = primary(q, 8)
+        .then((tracks) => (tracks && tracks.length) || primary === itSearch ? tracks : itSearch(q, 8))
+        .catch(() => itSearch(q, 8));
+      run.then((tracks) => {
         if (token !== this.searchToken) return;
-        tracks.forEach(registerSong);
-        this.setState({ searchResults: tracks, searching: false });
+        (tracks || []).forEach(registerSong);
+        this.setState({ searchResults: tracks || [], searching: false });
       }).catch(() => { if (token === this.searchToken) this.setState({ searchResults: [], searching: false }); });
     }, 280);
   }
