@@ -335,9 +335,21 @@ export default class App extends Component {
     this._persistT = setTimeout(() => this.persist(), 350);
   }
 
-  // ---------- music source: Spotify when connected, else iTunes 30s previews ----------
-  srcEnrich(song) { return this.state.authed ? spEnrich(song) : itEnrich(song); }
-  srcEnriched(song) { return this.state.authed ? !!(song && song.spEnriched) : !!(song && song.itEnriched); }
+  // ---------- music source ----------
+  // Every track always gets an iTunes 30s preview (+ cover) so playback works for
+  // everyone, logged in or not, with or without a Spotify device. When logged in
+  // we ALSO resolve the Spotify URI, so playback upgrades to the full track the
+  // moment an active Spotify device is available.
+  srcEnrich(song) {
+    const jobs = [itEnrich(song)];
+    if (this.state.authed) jobs.push(spEnrich(song));
+    return Promise.all(jobs).then(() => song);
+  }
+  srcEnriched(song) {
+    if (!song || !song.itEnriched) return false;
+    if (this.state.authed && !song.spEnriched) return false;
+    return true;
+  }
   // Can this track play in full via Spotify right now?
   usingSpotify(song) { return !!(this.state.authed && this.state.playerReady && this.deviceId && song && song.uri); }
   // The active playback volume setter (per source).

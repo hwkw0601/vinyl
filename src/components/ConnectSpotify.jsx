@@ -1,8 +1,10 @@
 // Spotify connection banner/overlay. Shown until the user links their Spotify
 // Premium account (needed for search, album art and full-track playback).
 export default function ConnectSpotify({ v }) {
-  // Hide once connected with a device available and no premium issue.
-  if (v.authed && !v.premiumError && !v.noDevice) return null;
+  // Spotify is optional: everything plays via 30s previews by default, and
+  // upgrades to full tracks on its own when a Spotify device is available. So once
+  // the user is connected we show nothing — no "open your app / retry" nagging.
+  if (v.authed) return null;
 
   const spotifyGreen = '#1DB954';
   const logo = (
@@ -18,30 +20,6 @@ export default function ConnectSpotify({ v }) {
         <div style={card}>
           {logo}
           <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Add a Spotify Client ID to <code style={code}>.env</code> to enable playback.</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (v.premiumError) {
-    return (
-      <div style={wrap}>
-        <div style={card}>
-          {logo}
-          <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Spotify <strong>Premium</strong> is required for playback.</span>
-          <button className="btn press" onClick={v.spotifyLogout} style={pill('#2A2A2E', '#F2F2F2')}>Disconnect</button>
-        </div>
-      </div>
-    );
-  }
-
-  if (v.authed && v.noDevice) {
-    return (
-      <div style={wrap}>
-        <div style={card}>
-          {logo}
-          <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Open the <strong>Spotify app</strong> and play anything once, then tap Retry.</span>
-          <button className="btn press" onClick={v.spotifyRetryDevices} style={pill(spotifyGreen, '#000')}>Retry</button>
         </div>
       </div>
     );
