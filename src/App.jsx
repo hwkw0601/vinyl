@@ -184,12 +184,13 @@ export default class App extends Component {
         this.deviceId = deviceId;
         try { sessionStorage.removeItem('vinyl:sp-reauth'); } catch (e) { /* noop */ }
         transferTo(deviceId, false); // make our in-browser player the active device
-        this.setState({ playerReady: true, noDevice: false, premiumError: false });
-        // If the user already pressed play, start on the new device now.
-        if (this.state.playing) {
+        // Re-resolve the current track onto the just-ready Spotify device (even when
+        // paused) so the first song isn't stuck on the preview source it was given
+        // before the SDK was ready — every track should use the same source.
+        this.setState({ playerReady: true, noDevice: false, premiumError: false }, () => {
           const cur = this.currentTrack();
-          if (cur && cur.uri) { if (this.audio) this.audio.pause(); this.loadTrack(cur, true); }
-        }
+          if (cur && cur.uri && this.mode !== 'spotify') { if (this.audio) this.audio.pause(); this.loadTrack(cur, this.state.playing); }
+        });
       },
       onNotReady: () => { /* tab backgrounded etc.; keep the id, it comes back */ },
       onError: (type) => {
@@ -387,11 +388,11 @@ export default class App extends Component {
     const cur = this.currentTrack();
     if (cur && cur.id === song.id) {
       this.currentUri = song.uri || this.currentUri;
-      // Start/upgrade playback once this track resolves to something playable.
-      if (this.state.playing) {
-        if (this.usingSpotify(song) && this.mode !== 'spotify') this.loadTrack(song, true);
-        else if (this.mode === 'none' && song.preview) this.loadTrack(song, true);
-      }
+      // Keep the current track on the best available source as soon as it resolves,
+      // even while paused, so it matches every other track (not stuck on a preview
+      // because it was set up before Spotify was ready).
+      if (this.usingSpotify(song) && this.mode !== 'spotify') this.loadTrack(song, this.state.playing);
+      else if (this.state.playing && this.mode === 'none' && song.preview) this.loadTrack(song, true);
     }
     this.bump();
   }
@@ -665,8 +666,16 @@ export default class App extends Component {
     this.setTrack((this.state.trackIdx - 1 + n) % n);
   }
   playTrack(i) {
-    if (i === this.state.trackIdx) this.setPlaying(!this.state.playing);
-    else this.setTrack(i, { playing: true });
+    if (i === this.state.trackIdx) {
+      const cur = this.currentTrack();
+      // Starting the current song: if it could play in full via Spotify but is on a
+      // stale preview/none mode (set before Spotify was ready), re-resolve it so it
+      // isn't stuck as a 30s preview. Otherwise just toggle play/pause (no restart).
+      if (!this.state.playing && this.usingSpotify(cur) && this.mode !== 'spotify') this.setTrack(i, { playing: true });
+      else this.setPlaying(!this.state.playing);
+    } else {
+      this.setTrack(i, { playing: true });
+    }
   }
 
   go(screen) {
