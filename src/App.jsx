@@ -28,6 +28,10 @@ const STAGE_W = 1194;
 const STAGE_H = 834;
 const MOBILE_MAX = 820; // below this width we render the dedicated phone layout
 
+// A valid, silent 0-sample WAV. Used once to "unlock" the <audio> elements on the
+// first user gesture so iOS/iPadOS will permit later programmatic playback.
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
 // Ids of the built-in library; anything else is an iTunes-sourced track we must persist.
 const BASE_IDS = new Set(SONGS.map((s) => s.id));
 
@@ -120,8 +124,15 @@ export default class App extends Component {
     prev.volume = 0;
     this.prev = prev;
 
-    // Subtle click sound on any button press.
-    this._clickHandler = (e) => { const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick(); };
+    // Subtle click sound on any button press. Also use the first real user
+    // gesture to "unlock" the <audio> elements so iOS/iPadOS will later allow
+    // programmatic playback (auto-advance to the next track, or starting a track
+    // whose preview finished resolving) — otherwise Safari blocks those and the
+    // song appears stuck.
+    this._clickHandler = (e) => {
+      this.unlockAudio();
+      const t = e.target; if (t && t.closest && t.closest('.btn')) sfxClick();
+    };
     window.addEventListener('pointerdown', this._clickHandler, true);
 
     const first = this.currentTrack();
@@ -374,13 +385,45 @@ export default class App extends Component {
       if (this.audio) this.audio.removeAttribute('src');
     }
   }
-  playItunes() {
+  // Unlock the <audio> elements on the first user gesture. iOS/iPadOS only lets
+  // JS call .play() after an element has been started inside a real gesture; once
+  // unlocked it stays unlocked, so later programmatic plays (auto-advance, a
+  // just-resolved preview) are allowed. Blip-free: muted, and the empty element
+  // is primed with a silent clip and then cleared.
+  unlockAudio() {
+    if (this._audioUnlocked) return;
+    this._audioUnlocked = true;
+    // Prime an element that has no source with a silent clip, then clear it — but
+    // only if the app hasn't set a real track on it in the meantime. An element
+    // that already holds a track is left untouched; it unlocks naturally when the
+    // user plays it, and playItunes() has a canplay retry as a safety net.
+    const prime = (el) => {
+      if (!el || el.src) return;
+      try {
+        el.src = SILENT_WAV;
+        const p = el.play();
+        const after = () => { try { if (el.src === SILENT_WAV) { el.pause(); el.removeAttribute('src'); el.load(); } } catch (e) { /* noop */ } };
+        if (p && p.then) p.then(after).catch(after); else after();
+      } catch (e) { /* noop */ }
+    };
+    prime(this.audio);
+    prime(this.prev);
+  }
+  playItunes(retry) {
     if (!this.audio || !this.audio.src) return;
     const p = this.audio.play();
     if (p && p.catch) p.catch((err) => {
       // AbortError = play() was interrupted by switching tracks fast; ignore it.
-      // Only a blocked autoplay (NotAllowedError) should drop back to paused.
-      if (err && err.name === 'NotAllowedError' && this.state.playing) this.setState({ playing: false });
+      if (!err || err.name !== 'NotAllowedError') return;
+      // Blocked autoplay (iOS, no gesture). Try once more after the element is
+      // ready — the first gesture usually unlocks it by then — before giving up.
+      if (!retry && this.state.playing) {
+        const again = () => { this.audio.removeEventListener('canplay', again); if (this.state.playing) this.playItunes(true); };
+        this.audio.addEventListener('canplay', again);
+        try { this.audio.load(); } catch (e) { /* noop */ }
+        return;
+      }
+      if (this.state.playing) this.setState({ playing: false });
     });
   }
   applyPlay(play) {
