@@ -174,9 +174,11 @@ export default class App extends Component {
   }
   // Create the browser-based Spotify player. When it's ready we have a guaranteed
   // device to play on — no "open the Spotify app" needed.
+  setSdk(s) { this._sdk = s; try { console.log('[vinyl] sdk:', s); } catch (e) { /* noop */ } this.bump(); }
   initSpotifyPlayer() {
     if (this.spPlayer || this._sdkInit || !spotifyConfigured()) return;
     this._sdkInit = true; // suppress the "no device" nag while the player loads
+    this.setSdk('loading');
     initWebPlayback({
       volume: Math.max(0, Math.min(1, this.state.volume / 100)),
       onReady: (deviceId) => {
@@ -184,6 +186,7 @@ export default class App extends Component {
         this.deviceId = deviceId;
         try { sessionStorage.removeItem('vinyl:sp-reauth'); } catch (e) { /* noop */ }
         transferTo(deviceId, false); // make our in-browser player the active device
+        this.setSdk('ready ' + String(deviceId).slice(0, 6));
         // Re-resolve the current track onto the just-ready Spotify device (even when
         // paused) so the first song isn't stuck on the preview source it was given
         // before the SDK was ready — every track should use the same source.
@@ -192,16 +195,18 @@ export default class App extends Component {
           if (cur && cur.uri && this.mode !== 'spotify') { if (this.audio) this.audio.pause(); this.loadTrack(cur, this.state.playing); }
         });
       },
-      onNotReady: () => { /* tab backgrounded etc.; keep the id, it comes back */ },
-      onError: (type) => {
+      onNotReady: () => { this.setSdk('not_ready'); },
+      onError: (type, msg) => {
         // account_error = not Premium; authentication_error usually means the saved
         // token lacks the new 'streaming' scope (a refresh keeps old scopes), so a
         // fresh authorize is the only fix — do it once automatically.
         this._sdkInit = false;
+        this.setSdk('ERR:' + type + (msg ? ' (' + msg + ')' : ''));
         if (type === 'account_error') this.setState({ premiumError: true });
         else if (type === 'authentication_error') this.reauthSpotify();
       }
-    }).then((p) => { if (p) this.spPlayer = p; else this._sdkInit = false; }).catch(() => { this._sdkInit = false; });
+    }).then((p) => { if (p) { this.spPlayer = p; } else { this._sdkInit = false; this.setSdk('null (not authed / no token)'); } })
+      .catch((e) => { this._sdkInit = false; this.setSdk('load-failed ' + (e && e.message ? e.message : '')); });
   }
   // Re-authorize with Spotify to pick up the 'streaming' scope. Guarded to run at
   // most once per session so it can't loop; if it's already been tried, we just
@@ -1246,13 +1251,32 @@ export default class App extends Component {
     });
   }
 
+  debugBadge() {
+    const s = this.state;
+    const cur = this.currentTrack();
+    const line = [
+      'authed=' + (s.authed ? 'Y' : 'N'),
+      'ready=' + (s.playerReady ? 'Y' : 'N'),
+      'dev=' + (this.sdkDeviceId ? 'sdk' : (this.deviceId ? 'ext' : 'none')),
+      'mode=' + (this.mode || '-'),
+      'uri=' + (cur && cur.uri ? 'Y' : 'N'),
+      'sdk=' + (this._sdk || '-')
+    ].join('  ');
+    return (
+      <div style={{ position: 'fixed', left: 8, bottom: 8, zIndex: 9999, maxWidth: '96vw', padding: '6px 10px', borderRadius: 8, background: 'rgba(0,0,0,.82)', color: '#8f8', font: '11px/1.4 ui-monospace, Menlo, monospace', border: '1px solid rgba(255,255,255,.15)', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        🩺 {line}
+      </div>
+    );
+  }
   render() {
     const v = this.computed();
+    const dbg = /[?&]debug/.test(window.location.search) ? this.debugBadge() : null;
     if (this.state.isMobile) {
       return (<>
         <MobileShell v={v} />
         <ConnectSpotify v={v} />
         <DeleteModal v={v} />
+        {dbg}
       </>);
     }
     return (<>
@@ -1273,6 +1297,7 @@ export default class App extends Component {
       </div>
       <ConnectSpotify v={v} />
       <DeleteModal v={v} />
+      {dbg}
     </>);
   }
 }
