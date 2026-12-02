@@ -980,11 +980,21 @@ export default class App extends Component {
         this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
       },
       spotifyLogin: () => spLogin(),
+      // Clear any stale token/player, then start a fresh authorize. Used when the
+      // saved login is broken (wrong scope / bad token) so the user can always
+      // trigger the Spotify login window again.
+      spotifyReconnect: () => {
+        try { sessionStorage.removeItem('vinyl:sp-reauth'); } catch (e) { /* noop */ }
+        if (this.spPlayer) { try { this.spPlayer.disconnect(); } catch (e) { /* noop */ } }
+        this.spPlayer = null; this._sdkInit = false; this.sdkDeviceId = null;
+        spLogout();
+        spLogin();
+      },
       spotifyLogout: () => {
         spLogout(); clearInterval(this.pollT);
         if (this.spPlayer) { try { this.spPlayer.disconnect(); } catch (e) { /* noop */ } }
         this.spPlayer = null; this._sdkInit = false; this._sdkActivated = false; this.sdkDeviceId = null; this.deviceId = null;
-        this.setState({ authed: false, playerReady: false, playing: false, noDevice: false, premiumError: false });
+        this.setState({ authed: false, playerReady: false, playing: false, noDevice: false, premiumError: false, needsReconnect: false });
       },
       spotifyRetryDevices: () => this.refreshDevices(),
       onCreator: (e) => this.setDraft({ creator: String(e.target.value).slice(0, 40) }),
@@ -1147,7 +1157,7 @@ export default class App extends Component {
     return Object.assign({}, h, {
       refs,
       authed: s.authed, playerReady: s.playerReady, premiumError: s.premiumError, noDevice: s.noDevice,
-      spotifyConfigured: spotifyConfigured(),
+      needsReconnect: s.needsReconnect, spotifyConfigured: spotifyConfigured(),
       needsConnect: spotifyConfigured() && !s.authed,
       acc: col.acc, accInk: col.btnInk,
       accGlow: rgba(col.acc, (isWhiteAcc ? 0.05 : 0.08) + (isWhiteAcc ? 0.08 : 0.17) * vol),

@@ -1,8 +1,8 @@
 // Spotify connection banner/overlay. Shown until the user links their Spotify
 // Premium account (needed for search, album art and full-track playback).
 export default function ConnectSpotify({ v }) {
-  // Hide once connected with a device available and no premium issue.
-  if (v.authed && !v.premiumError && !v.noDevice) return null;
+  // Hide once Spotify is connected and working.
+  if (v.authed && !v.premiumError && !v.noDevice && !v.needsReconnect) return null;
 
   const spotifyGreen = '#1DB954';
   const logo = (
@@ -28,30 +28,26 @@ export default function ConnectSpotify({ v }) {
       <div style={wrap}>
         <div style={card}>
           {logo}
-          <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Spotify <strong>Premium</strong> is required for playback.</span>
+          <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Spotify <strong>Premium</strong> is required for full playback.</span>
           <button className="btn press" onClick={v.spotifyLogout} style={pill('#2A2A2E', '#F2F2F2')}>Disconnect</button>
         </div>
       </div>
     );
   }
 
-  if (v.authed && v.noDevice) {
-    return (
-      <div style={wrap}>
-        <div style={card}>
-          {logo}
-          <span style={{ fontSize: '13px', color: '#F2F2F2' }}>Open the <strong>Spotify app</strong> and play anything once, then tap Retry.</span>
-          <button className="btn press" onClick={v.spotifyRetryDevices} style={pill(spotifyGreen, '#000')}>Retry</button>
-        </div>
-      </div>
-    );
-  }
-
+  // Not connected, or the saved login is broken (wrong scope / no device). Always
+  // offer a working (re)connect button so the Spotify login window can be opened.
+  const reconnect = v.authed; // authed but not working → needs a fresh authorize
   return (
     <div style={wrap}>
-      <button className="btn press" onClick={v.spotifyLogin} aria-label="Connect Spotify" style={pill(spotifyGreen, '#000')}>
+      <button
+        className="btn press"
+        onClick={reconnect ? v.spotifyReconnect : v.spotifyLogin}
+        aria-label={reconnect ? 'Reconnect Spotify' : 'Connect Spotify'}
+        style={pill(spotifyGreen, '#000')}
+      >
         {logo}
-        <span style={{ fontSize: '14px', fontWeight: 700 }}>Connect Spotify</span>
+        <span style={{ fontSize: '14px', fontWeight: 700 }}>{reconnect ? 'Reconnect Spotify' : 'Connect Spotify'}</span>
       </button>
     </div>
   );
