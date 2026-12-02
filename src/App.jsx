@@ -9,8 +9,9 @@ import {
 import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, getPlayback, playUris, resumePlayback, pausePlayback, seekTo,
-  setVolumePercent, enrichSong, searchTracks
+  setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch
 } from './lib/spotify.js';
+import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
 import { fetchLyrics } from './lib/lyrics.js';
 import { cloudEnabled, subscribePlaylists, addPlaylist, setPlaylist, deletePlaylist } from './lib/cloud.js';
@@ -102,9 +103,23 @@ export default class App extends Component {
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);
 
+    // Audio element for the iTunes 30s-preview fallback (used when Spotify is off).
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.volume = this.state.volume / 100;
+    audio.addEventListener('ended', () => { if (this.mode === 'itunes') this.onEnded(); });
+    audio.addEventListener('loadedmetadata', () => this.bump());
+    this.audio = audio;
+    this.mode = 'none';
+
     const first = this.currentTrack();
     this.setState({ labelSongA: first || null });
     this.currentUri = first && first.uri;
+    this.loadTrack(first, false);
+
+    // Enrich via the active source (iTunes until Spotify connects).
+    this.enrichList(this.currentPl().songs.map((id) => SONG[id]));
+    this.enrichList(SONGS);
 
     // Spotify: finish any login redirect, then connect the Web Playback SDK.
     if (spotifyConfigured()) {
@@ -141,6 +156,12 @@ export default class App extends Component {
       const active = this.devices.find((d) => d.is_active) || this.devices[0];
       this.deviceId = active ? active.id : null;
       this.setState({ playerReady: !!this.deviceId, noDevice: this.devices.length === 0 });
+      // A Spotify device just became available — upgrade current playback from iTunes.
+      if (this.deviceId && this.state.playing && this.mode !== 'spotify') {
+        const cur = this.currentTrack();
+        if (cur && cur.uri) { if (this.audio) this.audio.pause(); this.loadTrack(cur, true); }
+        else if (cur && !cur.spEnriched) spEnrich(cur).then((s) => this.onEnriched(s));
+      }
     }).catch(() => {});
   }
   // Poll the controlled device's state to drive the clock and detect track end.
@@ -160,7 +181,6 @@ export default class App extends Component {
       if (this.state.playing === !st.is_playing) this.setState({ playing: !!st.is_playing });
     }).catch(() => {});
   }
-  playable(song) { return !!(this.state.authed && this.state.playerReady && this.deviceId && song && song.uri); }
 
   // Ingest the live shared library. The first time the collection is empty we seed
   // it with the built-in defaults so every playlist lives in the cloud (and is
@@ -222,6 +242,7 @@ export default class App extends Component {
     window.removeEventListener('pointermove', this.onShelfMove);
     window.removeEventListener('pointerup', this.onShelfUp);
     window.removeEventListener('pointercancel', this.onShelfUp);
+    if (this.audio) { try { this.audio.pause(); this.audio.removeAttribute('src'); } catch (e) { /* noop */ } }
     if (this.unsub) this.unsub();
   }
 
@@ -262,76 +283,121 @@ export default class App extends Component {
     this._persistT = setTimeout(() => this.persist(), 350);
   }
 
-  // ---------- music source enrichment ----------
+  // ---------- music source: Spotify when connected, else iTunes 30s previews ----------
+  srcEnrich(song) { return this.state.authed ? spEnrich(song) : itEnrich(song); }
+  srcEnriched(song) { return this.state.authed ? !!(song && song.spEnriched) : !!(song && song.itEnriched); }
+  // Can this track play in full via Spotify right now?
+  usingSpotify(song) { return !!(this.state.authed && this.state.playerReady && this.deviceId && song && song.uri); }
+  // The active playback volume setter (per source).
+  setVol(pct) { this._curVol = pct; if (this.mode === 'spotify') setVolumePercent(pct); else if (this.audio) { try { this.audio.volume = Math.max(0, Math.min(1, pct / 100)); } catch (e) { /* noop */ } } }
+
   enrichList(songs) {
     (songs || []).forEach((song) => {
-      if (!song || song.enriched) return;
-      enrichSong(song).then((s) => this.onEnriched(s));
+      if (!song || this.srcEnriched(song)) return;
+      this.srcEnrich(song).then((s) => this.onEnriched(s));
     });
   }
   onEnriched(song) {
     if (!song) return;
-    // If the now-playing track just resolved to a Spotify uri and we want to play, start it.
     const cur = this.currentTrack();
     if (cur && cur.id === song.id) {
-      this.currentUri = song.uri;
-      if (this.state.playing && this.playable(song) && !this.deviceHasTrack) this.loadTrack(song, true);
+      this.currentUri = song.uri || this.currentUri;
+      // Start/upgrade playback once this track resolves to something playable.
+      if (this.state.playing) {
+        if (this.usingSpotify(song) && this.mode !== 'spotify') this.loadTrack(song, true);
+        else if (this.mode === 'none' && song.preview) this.loadTrack(song, true);
+      }
     }
     this.bump();
   }
 
-  // ---------- playback (Spotify Connect — controls the chosen device) ----------
+  // ---------- playback (Spotify Connect, or iTunes <audio> fallback) ----------
   loadTrack(song, autoplay) {
     this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
-    this.spDur = song ? song.d : 0; this.spPaused = !autoplay;
     this._ended = false; this._nearEnd = false;
     this.currentUri = song && song.uri;
     this.deviceHasTrack = false;
-    if (autoplay) { this.applyPlay(true); this._curVol = this.state.volume; setVolumePercent(this.state.volume); }
+    if (this.usingSpotify(song)) {
+      this.mode = 'spotify'; this.spDur = song ? song.d : 0; this.spPaused = !autoplay;
+      if (autoplay) { this.applyPlay(true); this.setVol(this.state.volume); }
+    } else if (song && song.preview) {
+      this.mode = 'itunes'; this.spDur = 30; this.spPaused = !autoplay;
+      if (this.audio) {
+        if (this.audio.src !== song.preview) this.audio.src = song.preview;
+        try { this.audio.currentTime = 0; } catch (e) { /* noop */ }
+        this.setVol(this.state.volume);
+        if (autoplay) this.playItunes();
+      }
+    } else {
+      this.mode = 'none'; this.spDur = song ? song.d : 0; this.spPaused = true;
+      if (this.audio) this.audio.removeAttribute('src');
+    }
+  }
+  playItunes() {
+    if (!this.audio) return;
+    const p = this.audio.play();
+    if (p && p.catch) p.catch(() => { if (this.state.playing) this.setState({ playing: false }); });
   }
   applyPlay(play) {
-    const song = this.currentTrack();
-    if (!play) { pausePlayback(); this.spPaused = true; return; }
-    if (!this.playable(song)) { if (this.state.playing) this.setState({ playing: false }); return; }
-    if (!this.deviceHasTrack) { this.deviceHasTrack = true; playUris([song.uri], this.deviceId, 0); }
-    else resumePlayback(this.deviceId);
-    this.spPaused = false; this.spBaseT = performance.now() / 1000;
+    if (this.mode === 'spotify') {
+      const song = this.currentTrack();
+      if (!play) { pausePlayback(); this.spPaused = true; return; }
+      if (!this.usingSpotify(song)) { if (this.state.playing) this.setState({ playing: false }); return; }
+      if (!this.deviceHasTrack) { this.deviceHasTrack = true; playUris([song.uri], this.deviceId, 0); }
+      else resumePlayback(this.deviceId);
+      this.spPaused = false; this.spBaseT = performance.now() / 1000;
+    } else if (this.mode === 'itunes') {
+      if (play) this.playItunes(); else if (this.audio) this.audio.pause();
+    } else if (play && this.state.playing) {
+      this.setState({ playing: false });
+    }
   }
+  pauseActive() { if (this.mode === 'spotify') { pausePlayback(); this.spPaused = true; } else if (this.audio) this.audio.pause(); }
   setPlaying(play) {
     this.setState({ playing: play });
     this.applyPlay(play);
-    if (play) { this._curVol = this.state.volume; setVolumePercent(this.state.volume); }
+    if (play) this.setVol(this.state.volume);
   }
 
-  // Stepped volume fade (Connect volume is a REST call, so keep steps few).
+  // Volume fade: smooth rAF for <audio>, stepped REST calls for Spotify Connect.
   fadeAudio(toPercent, ms, done) {
-    clearTimeout(this._fadeT);
-    const steps = 6; const from = this._curVol != null ? this._curVol : this.state.volume;
-    const dv = (toPercent - from) / steps; let i = 0;
-    const step = () => {
+    clearTimeout(this._fadeT); cancelAnimationFrame(this._fadeRaf);
+    const from = this._curVol != null ? this._curVol : this.state.volume;
+    if (this.mode === 'itunes' && this.audio) {
+      const start = performance.now();
+      const stepA = (t) => {
+        const k = ms <= 0 ? 1 : Math.min(1, (t - start) / ms);
+        const v = Math.max(0, Math.min(100, from + (toPercent - from) * k));
+        this._curVol = v; try { this.audio.volume = v / 100; } catch (e) { /* noop */ }
+        if (k < 1) this._fadeRaf = requestAnimationFrame(stepA); else if (done) done();
+      };
+      this._fadeRaf = requestAnimationFrame(stepA); return;
+    }
+    const steps = 6; const dv = (toPercent - from) / steps; let i = 0;
+    const stepB = () => {
       i++; const v = Math.max(0, Math.min(100, from + dv * i));
       this._curVol = v; setVolumePercent(v);
-      if (i < steps) this._fadeT = setTimeout(step, ms / steps);
-      else if (done) done();
+      if (i < steps) this._fadeT = setTimeout(stepB, ms / steps); else if (done) done();
     };
-    this._fadeT = setTimeout(step, ms / steps);
+    this._fadeT = setTimeout(stepB, ms / steps);
   }
   fadeInAndPlay() {
     const tr = this.currentTrack();
     if (!tr) return;
     this.setState({ playing: true });
-    if (!this.playable(tr)) return;
-    this._curVol = 0; setVolumePercent(0);
+    if (this.mode === 'none') return; // nothing playable yet; onEnriched will start it
+    this._curVol = 0; this.setVol(0);
     this.applyPlay(true);
     this.fadeAudio(this.state.volume, 650);
   }
   fadeOutAndPause() {
     this._wasPlaying = this.state.playing;
     this.setState({ playing: false });
-    if (this.playable(this.currentTrack()) && !this.spPaused) {
-      this.fadeAudio(0, 650, () => { pausePlayback(); this.spPaused = true; this._curVol = this.state.volume; });
+    const playing = (this.mode === 'spotify' && !this.spPaused) || (this.mode === 'itunes' && this.audio && !this.audio.paused);
+    if (playing) {
+      this.fadeAudio(0, 650, () => { this.pauseActive(); this.setVol(this.state.volume); });
     } else {
-      pausePlayback(); this.spPaused = true;
+      this.pauseActive();
     }
   }
 
@@ -346,7 +412,8 @@ export default class App extends Component {
   }
   effDur() {
     const tr = this.currentTrack();
-    if (this.state.authed && this.spDur) return this.spDur;
+    if (this.mode === 'spotify' && this.spDur) return this.spDur;
+    if (this.mode === 'itunes' && this.audio && isFinite(this.audio.duration) && this.audio.duration) return this.audio.duration;
     return tr ? tr.d : 0;
   }
 
@@ -364,13 +431,15 @@ export default class App extends Component {
 
     const tr = this.currentTrack();
     const dur = this.effDur();
-    if (this.playable(tr)) {
+    if (this.mode === 'spotify' && this.usingSpotify(tr)) {
       if (!this.spPaused) {
         this.pos = Math.min(dur || this.pos, this.spBase + (performance.now() / 1000 - this.spBaseT));
         if (dur && this.pos >= dur - 1.2) this._nearEnd = true;
       } else {
         this.pos = this.spBase;
       }
+    } else if (this.mode === 'itunes' && this.audio) {
+      this.pos = this.audio.currentTime || 0;
     }
 
     const frac = dur ? Math.min(1, this.pos / dur) : 0;
@@ -391,7 +460,7 @@ export default class App extends Component {
     patch[front === 'a' ? 'labelSongA' : 'labelSongB'] = song || null;
     const willPlay = extra && 'playing' in extra ? extra.playing : this.state.playing;
     this.loadTrack(song, willPlay);
-    if (song && !song.enriched) enrichSong(song).then((s) => this.onEnriched(s));
+    if (song && !this.srcEnriched(song)) this.srcEnrich(song).then((s) => this.onEnriched(s));
     this.setState(Object.assign(patch, extra || {}));
     if (this.state.showLyrics) this.loadLyrics(song);
   }
@@ -406,16 +475,17 @@ export default class App extends Component {
       if (this.state.lyricsId !== want) return;
       this.setState({ lyrics: res, lyricsLoading: false });
     });
-    // If not resolved to a Spotify match yet (no album/real duration), enrich first.
-    if (song.enriched) ask();
-    else enrichSong(song).then(() => { this.onEnriched(song); ask(); });
+    // Resolve the track on the active source first (for album/duration matching).
+    if (this.srcEnriched(song)) ask();
+    else this.srcEnrich(song).then(() => { this.onEnriched(song); ask(); });
   }
 
   onEnded() {
     const s = this.state, n = this.currentPl().songs.length;
     if (s.repeat === 'one') {
       this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000; this._ended = false; this._nearEnd = false;
-      if (this.playable(this.currentTrack())) { playUris([this.currentUri], this.deviceId, 0); this.spPaused = false; }
+      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) { playUris([this.currentUri], this.deviceId, 0); this.spPaused = false; }
+      else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = 0; } catch (e) { /* noop */ } this.playItunes(); }
       return;
     }
     let nx;
@@ -437,7 +507,8 @@ export default class App extends Component {
   prevTrack() {
     if (this.pos > 3) {
       this.pos = 0; this.spBase = 0; this.spBaseT = performance.now() / 1000;
-      if (this.playable(this.currentTrack())) seekTo(0);
+      if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) seekTo(0);
+      else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = 0; } catch (e) { /* noop */ } }
       this.setState({ sec: 0 }); return;
     }
     const n = this.currentPl().songs.length;
@@ -560,7 +631,7 @@ export default class App extends Component {
     registerSong(track);
     const songs = this.state.draft.songs.slice(), i = songs.indexOf(track.id);
     if (i >= 0) songs.splice(i, 1); else songs.push(track.id);
-    if (!track.enriched) enrichSong(track).then((s) => this.onEnriched(s));
+    if (!this.srcEnriched(track)) this.srcEnrich(track).then((s) => this.onEnriched(s));
     this.setDraft({ songs });
   }
   moveSong(i, dir) {
@@ -578,7 +649,8 @@ export default class App extends Component {
     this.setState({ searching: true });
     this.searchT = setTimeout(() => {
       const token = (this.searchToken = (this.searchToken || 0) + 1);
-      searchTracks(q, 8).then((tracks) => {
+      const doSearch = this.state.authed ? spSearch : itSearch;
+      doSearch(q, 8).then((tracks) => {
         if (token !== this.searchToken) return;
         tracks.forEach(registerSong);
         this.setState({ searchResults: tracks, searching: false });
@@ -689,21 +761,22 @@ export default class App extends Component {
         const dur = this.effDur(); if (!dur) return;
         this.pos = (Number(e.target.value) / 1000) * dur;
         this.spBase = this.pos; this.spBaseT = performance.now() / 1000;
-        if (this.playable(this.currentTrack())) seekTo(this.pos * 1000);
+        if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) seekTo(this.pos * 1000);
+        else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = this.pos; } catch (e2) { /* noop */ } }
         this.setState({ sec: Math.floor(this.pos) });
       },
       seekStart: () => { this.seeking = true; },
       seekEnd: () => { this.seeking = false; },
       onVolume: (e) => {
-        clearTimeout(this._fadeT);
+        clearTimeout(this._fadeT); cancelAnimationFrame(this._fadeRaf);
         const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-        this._curVol = v; setVolumePercent(v);
+        this.setVol(v);
         this.setState(v > 0 ? { volume: v, lastVolume: v } : { volume: 0 });
       },
       toggleMute: () => {
-        clearTimeout(this._fadeT);
+        clearTimeout(this._fadeT); cancelAnimationFrame(this._fadeRaf);
         const s = this.state; const nv = s.volume > 0 ? 0 : (s.lastVolume || 70);
-        this._curVol = nv; setVolumePercent(nv);
+        this.setVol(nv);
         this.setState(s.volume > 0 ? { volume: 0, lastVolume: s.volume } : { volume: nv });
       },
       spotifyLogin: () => spLogin(),
@@ -960,6 +1033,8 @@ export default class App extends Component {
       draftFontCss: df.css, draftFontW: df.weight, draftTrack: df.track, draftCase: df.upper ? 'uppercase' : 'none',
       draftMeta: n + ' SONGS · ' + totalMin(d.songs) + ' MIN',
       query: s.query, hasQuery: q.length > 0, results, searching: s.searching,
+      searchPlaceholder: s.authed ? 'Search Spotify for songs or artists' : 'Search Apple Music for songs or artists',
+      searchPlaceholderShort: s.authed ? 'Search Spotify' : 'Search Apple Music',
       noResults: q.length > 0 && !s.searching && results.length === 0,
       draftRows,
       coverBadgeBg: dc.btn, coverBadgeInk: dc.btnInk,

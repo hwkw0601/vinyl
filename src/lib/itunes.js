@@ -66,7 +66,7 @@ function score(res, title, artist) {
 // Returns the (possibly updated) song. Safe to call repeatedly.
 export function enrichSong(song) {
   if (!song) return Promise.resolve(song);
-  if (song.enriched) return Promise.resolve(song);
+  if (song.itEnriched) return Promise.resolve(song);
   if (enrichInFlight.has(song.id)) return enrichInFlight.get(song.id);
 
   const p = itunesSearch(`${song.ar} ${song.t}`, { limit: 6 }).then((results) => {
@@ -83,9 +83,9 @@ export function enrichSong(song) {
       song.trackId = best.trackId;
       if (best.duration) song.d = best.duration;
     }
-    song.enriched = true;
+    song.itEnriched = true;
     return song;
-  }).catch(() => { song.enriched = true; return song; });
+  }).catch(() => { song.itEnriched = true; return song; });
 
   enrichInFlight.set(song.id, p);
   return p;
@@ -118,7 +118,7 @@ export async function searchTracks(query, limit = 10) {
       preview: r.preview,
       album: r.album,
       art: null,           // no gradient fallback needed; real cover present
-      enriched: true,
+      itEnriched: true,
       external: true
     });
     if (out.length >= limit) break;

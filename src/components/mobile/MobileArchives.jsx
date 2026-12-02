@@ -10,11 +10,11 @@ export default function MobileArchives({ v }) {
 
       <div style={{ marginTop: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {v.mobilePlaylists.map((p) => (
-          <button key={p.id} className="btn hov" onClick={p.open} aria-label={'Open ' + p.title} style={{ display: 'flex', alignItems: 'center', gap: '12px', width: '100%', padding: '10px', boxSizing: 'border-box', borderRadius: '14px', background: '#131315', boxShadow: p.isCurrent ? `inset 0 0 0 1px ${p.acc}` : 'inset 0 0 0 1px rgba(255,255,255,.05)' }}>
+          <button key={p.id} className="btn hov" onClick={p.open} aria-label={'Open ' + p.title} style={{ display: 'flex', alignItems: 'center', gap: '12px', width: '100%', padding: '10px', boxSizing: 'border-box', borderRadius: '10px', background: '#131315', boxShadow: p.isCurrent ? `inset 0 0 0 1px ${p.acc}` : 'inset 0 0 0 1px rgba(255,255,255,.05)' }}>
             {/* Spine chip */}
             <span aria-hidden="true" style={{ width: '14px', height: '64px', flexShrink: 0, borderRadius: '3px', background: p.hex, boxShadow: p.hex === '#141414' ? 'inset 0 0 0 1px rgba(255,255,255,.2)' : 'none' }} />
             {/* Cover */}
-            <span aria-hidden="true" style={{ position: 'relative', width: '64px', height: '64px', flexShrink: 0, borderRadius: '6px', overflow: 'hidden', boxShadow: 'inset 0 0 0 .5px rgba(255,255,255,.1)', ...coverBg(p.firstSong) }}>
+            <span aria-hidden="true" style={{ position: 'relative', width: '64px', height: '64px', flexShrink: 0, borderRadius: '5px', overflow: 'hidden', boxShadow: 'inset 0 0 0 .5px rgba(255,255,255,.1)', ...coverBg(p.firstSong) }}>
               {!(p.firstSong && p.firstSong.cover) && <span className="grain" style={{ position: 'absolute', inset: 0 }} />}
             </span>
             {/* Text */}

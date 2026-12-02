@@ -77,7 +77,7 @@ export default function MobileTracklist({ v }) {
       <ol style={{ listStyle: 'none', margin: '8px 0 0', padding: 0 }}>
         {v.rows.map((row) => (
           <li key={row.id}>
-            <button className="btn hov" onClick={row.play} aria-label={row.aria} style={{ width: '100%', height: '58px', display: 'flex', alignItems: 'center', gap: '14px', padding: '0 4px', boxSizing: 'border-box', borderRadius: '8px' }}>
+            <button className="btn hov" onClick={row.play} aria-label={row.aria} style={{ width: '100%', height: '58px', display: 'flex', alignItems: 'center', gap: '14px', padding: '0 4px', boxSizing: 'border-box', borderRadius: '6px' }}>
               <span style={{ width: '22px', flexShrink: 0, fontSize: '12px', fontWeight: 500, color: '#8E8E93', fontVariantNumeric: 'tabular-nums', display: 'flex', justifyContent: 'center' }}>
                 {row.isCur
                   ? <span className={`eq ${v.eqState}`} aria-hidden="true"><i style={{ background: v.acc }} /><i style={{ background: v.acc }} /><i style={{ background: v.acc }} /></span>

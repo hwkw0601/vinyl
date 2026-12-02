@@ -5,7 +5,7 @@ export default function ArchivesScreen({ v }) {
     <section className="a-screen" aria-label="Archives" style={{ position: 'absolute', left: 0, top: 0, width: '1194px', height: '834px' }}>
 
       {/* Mini preview turntable */}
-      <div className="a-pop" aria-hidden="true" style={{ position: 'absolute', left: '517px', top: '82px', width: '160px', height: '160px', borderRadius: '38px', background: 'linear-gradient(160deg, #1E1E20, #131315)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.08)' }}>
+      <div className="a-pop" aria-hidden="true" style={{ position: 'absolute', left: '517px', top: '82px', width: '160px', height: '160px', borderRadius: '24px', background: 'linear-gradient(160deg, #1E1E20, #131315)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.08)' }}>
         <div style={{ position: 'absolute', left: '16px', top: '16px', width: '6px', height: '6px', borderRadius: '50%', background: v.ledBg, boxShadow: v.ledGlow, transition: 'background .4s, box-shadow .4s' }} />
         <div style={{ position: 'absolute', left: '22px', top: '24px', width: '112px', height: '112px', borderRadius: '50%', background: 'repeating-radial-gradient(circle, #38383B 0 2px, #313134 2.5px 4px)', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)' }}>
           <div style={{ position: 'absolute', left: '49px', top: '49px', width: '14px', height: '14px', borderRadius: '50%', background: '#5A5A5E' }} />
@@ -31,8 +31,8 @@ export default function ArchivesScreen({ v }) {
         <span aria-hidden="true" style={{ width: '56px', height: '1px', background: '#48484A' }} />
       </div>
 
-      {/* Shelf carousel */}
-      <div className="shelf-mask" style={{ position: 'absolute', left: 0, top: '302px', width: '1194px', height: '340px', overflow: 'hidden' }}>
+      {/* Shelf carousel (edge fade via overlays, not a CSS mask, to avoid 3D repaint ghosting) */}
+      <div style={{ position: 'absolute', left: 0, top: '302px', width: '1194px', height: '340px', overflow: 'hidden' }}>
         <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: '321px', width: '1194px', height: '1px', background: '#2C2C2E' }} />
         <div className="noselect" role="group" aria-label="Archived playlists" onPointerDown={v.shelfDown} onWheel={v.onShelfWheel} style={{ position: 'absolute', left: 0, top: 0, width: '1194px', height: '340px', touchAction: 'pan-y', cursor: v.shelfCursor }}>
           <div style={{ position: 'absolute', left: 0, top: '20px', width: v.trackW + 'px', height: '300px', transform: `translateX(${v.trackX}px)`, transition: v.trackTransition }}>
@@ -65,6 +65,8 @@ export default function ArchivesScreen({ v }) {
             ))}
           </div>
         </div>
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: '150px', height: '100%', background: 'linear-gradient(90deg, #000 0, rgba(0,0,0,0) 100%)', pointerEvents: 'none', zIndex: 3 }} />
+        <div aria-hidden="true" style={{ position: 'absolute', right: 0, top: 0, width: '150px', height: '100%', background: 'linear-gradient(270deg, #000 0, rgba(0,0,0,0) 100%)', pointerEvents: 'none', zIndex: 3 }} />
       </div>
 
       {/* Position dots */}
@@ -80,14 +82,13 @@ export default function ArchivesScreen({ v }) {
           <div className="a-up">
             <div style={{ fontFamily: v.selFont, fontWeight: v.selWeight, fontSize: '22px', lineHeight: '1.15', letterSpacing: v.selTrack, textTransform: v.selCase, color: '#F2F2F2' }}>{v.selTitle}</div>
             {v.selCreator && <div style={{ margin: '6px auto 0', fontSize: '13px', color: '#8E8E93' }}>By {v.selCreator}</div>}
-            <div style={{ margin: '6px auto 0', maxWidth: '620px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '13px', color: '#8E8E93' }}>{v.selDesc}</div>
           </div>
         )}
       </div>
 
       <button className="btn press" onClick={v.shelfPrev} aria-label="Previous disc" style={{ position: 'absolute', left: '429px', top: '744px', width: '44px', height: '44px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)', color: '#F2F2F2' }}><svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2 }}><path d="m15 6-6 6 6 6" /></svg></button>
       <button className="btn press" onClick={v.shelfNext} aria-label="Next disc" style={{ position: 'absolute', left: '721px', top: '744px', width: '44px', height: '44px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)', color: '#F2F2F2' }}><svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2 }}><path d="m9 6 6 6-6 6" /></svg></button>
-      <button className={`btn ${v.nextCls}`} onClick={v.openSelected} disabled={v.nextDisabled} style={{ position: 'absolute', left: '497px', top: '740px', width: '200px', height: '52px', borderRadius: '26px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', fontSize: '15px', fontWeight: 600, letterSpacing: '.02em', background: v.nextBg, color: v.nextInk, boxShadow: v.nextShadow, transition: 'background .45s, color .45s, box-shadow .45s' }}>Next<svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2, transform: `translateX(${v.nextArrowX}px)`, transition: 'transform .45s cubic-bezier(.34,1.5,.5,1)' }}><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg></button>
+      <button className={`btn ${v.nextCls}`} onClick={v.openSelected} disabled={v.nextDisabled} style={{ position: 'absolute', left: '497px', top: '740px', width: '200px', height: '52px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px', fontSize: '15px', fontWeight: 600, letterSpacing: '.02em', background: v.nextBg, color: v.nextInk, boxShadow: v.nextShadow, transition: 'background .45s, color .45s, box-shadow .45s' }}>Next<svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2, transform: `translateX(${v.nextArrowX}px)`, transition: 'transform .45s cubic-bezier(.34,1.5,.5,1)' }}><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg></button>
     </section>
   );
 }

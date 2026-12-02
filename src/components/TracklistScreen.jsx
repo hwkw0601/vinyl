@@ -41,10 +41,10 @@ export default function TracklistScreen({ v }) {
         <div style={{ position: 'absolute', left: '10px', top: '3px', width: '2px', height: '7px', borderRadius: '1px', background: '#AEAEB2' }} />
       </div>
       <div aria-hidden="true" style={{ position: 'absolute', left: '480px', top: '157px', width: 0, height: 0, transform: `rotate(${v.armDeg}deg)`, transition: 'transform 1.4s cubic-bezier(.45,.05,.2,1)' }}>
-        <div style={{ position: 'absolute', left: '-13px', top: '-80px', width: '26px', height: '46px', borderRadius: '6px', background: 'repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 4px), linear-gradient(90deg, #3A3A3C, #C7C7CC 40%, #8E8E93 65%, #2C2C2E)' }} />
+        <div style={{ position: 'absolute', left: '-13px', top: '-80px', width: '26px', height: '46px', borderRadius: '5px', background: 'repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 1px, transparent 1px 4px), linear-gradient(90deg, #3A3A3C, #C7C7CC 40%, #8E8E93 65%, #2C2C2E)' }} />
         <div style={{ position: 'absolute', left: '-4px', top: '-36px', width: '8px', height: '12px', background: '#636366' }} />
         <div style={{ position: 'absolute', left: '-3.5px', top: '-26px', width: '7px', height: '292px', borderRadius: '4px', background: 'linear-gradient(90deg, #636366, #F2F2F7 42%, #AEAEB2 62%, #545458)', boxShadow: '4px 8px 14px rgba(0,0,0,.55)' }} />
-        <div style={{ position: 'absolute', left: '-15px', top: '258px', width: '30px', height: '50px', borderRadius: '5px', background: 'linear-gradient(90deg, #AEAEB2, #F2F2F7 45%, #C7C7CC)', boxShadow: '4px 10px 16px rgba(0,0,0,.6)' }} />
+        <div style={{ position: 'absolute', left: '-15px', top: '258px', width: '30px', height: '50px', borderRadius: '4px', background: 'linear-gradient(90deg, #AEAEB2, #F2F2F7 45%, #C7C7CC)', boxShadow: '4px 10px 16px rgba(0,0,0,.6)' }} />
         <div style={{ position: 'absolute', left: '13px', top: '266px', width: '16px', height: '4px', borderRadius: '2px', background: '#D1D1D6' }} />
         <div style={{ position: 'absolute', left: '-9px', top: '296px', width: '18px', height: '14px', borderRadius: '2px', background: v.acc, transition: 'background .6s' }} />
         <div style={{ position: 'absolute', left: '-1.5px', top: '309px', width: '3px', height: '4px', borderRadius: '1px', background: '#E5E5EA' }} />
@@ -66,7 +66,7 @@ export default function TracklistScreen({ v }) {
         <ol className="scroll-y" style={{ listStyle: 'none', margin: '10px 0 0', padding: '0 0 12px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           {v.rows.map((row) => (
             <li key={row.id} className="a-row" style={{ animationDelay: row.delay }}>
-              <button className="btn hov" onClick={row.play} aria-label={row.aria} style={{ width: '100%', height: '52px', display: 'flex', alignItems: 'center', gap: '16px', padding: '0 4px', boxSizing: 'border-box', borderRadius: '6px' }}>
+              <button className="btn hov" onClick={row.play} aria-label={row.aria} style={{ width: '100%', height: '52px', display: 'flex', alignItems: 'center', gap: '16px', padding: '0 4px', boxSizing: 'border-box', borderRadius: '5px' }}>
                 <span style={{ width: '26px', flexShrink: 0, fontSize: '12px', fontWeight: 500, color: '#8E8E93', fontVariantNumeric: 'tabular-nums' }}>
                   {row.isCur
                     ? <span className={`eq ${v.eqState}`} aria-hidden="true"><i style={{ background: v.acc }} /><i style={{ background: v.acc }} /><i style={{ background: v.acc }} /></span>

@@ -58,6 +58,6 @@ export default function ConnectSpotify({ v }) {
 }
 
 const wrap = { position: 'fixed', left: 0, right: 0, top: 0, zIndex: 150, display: 'flex', justifyContent: 'flex-end', padding: 'calc(env(safe-area-inset-top) + 12px) 16px 0', pointerEvents: 'none' };
-const card = { pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', borderRadius: '999px', background: '#141416', boxShadow: '0 16px 40px -14px rgba(0,0,0,.8), inset 0 0 0 1px rgba(255,255,255,.08)' };
+const card = { pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 16px', borderRadius: '20px', background: '#141416', boxShadow: '0 16px 40px -14px rgba(0,0,0,.8), inset 0 0 0 1px rgba(255,255,255,.08)' };
 const code = { fontFamily: "'Space Mono', ui-monospace, monospace", fontSize: '12px', color: '#AEAEB2', background: '#000', padding: '1px 5px', borderRadius: '4px' };
-function pill(bg, color) { return { pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 22px', borderRadius: '999px', background: bg, color, boxShadow: '0 16px 40px -14px rgba(0,0,0,.8)' }; }
+function pill(bg, color) { return { pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 22px', borderRadius: '20px', background: bg, color, boxShadow: '0 16px 40px -14px rgba(0,0,0,.8)' }; }

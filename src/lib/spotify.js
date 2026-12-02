@@ -123,7 +123,7 @@ function mapTrack(it) {
     d: it.duration_ms ? Math.round(it.duration_ms / 1000) : 30,
     cover: imgs.length ? imgs[0].url : null,
     album: it.album && it.album.name, art: null,
-    enriched: true, external: true, playable: it.is_playable !== false
+    spEnriched: true, external: true, playable: it.is_playable !== false
   };
 }
 
@@ -136,7 +136,7 @@ export async function searchTracks(query, limit = 10) {
 
 // Resolve a built-in song (title + artist) to a Spotify track: cover, uri, duration.
 export async function enrichSong(song) {
-  if (!song || song.enriched) return song;
+  if (!song || song.spEnriched) return song;
   const data = await apiGet('/search?' + new URLSearchParams({ q: `${song.ar} ${song.t}`, type: 'track', limit: '5', market: 'from_token' }));
   const best = data && data.tracks && data.tracks.items && data.tracks.items[0];
   if (best) {
@@ -146,7 +146,7 @@ export async function enrichSong(song) {
     song.album = best.album && best.album.name;
     if (best.duration_ms) song.d = Math.round(best.duration_ms / 1000);
   }
-  song.enriched = true;
+  song.spEnriched = true;
   return song;
 }
 

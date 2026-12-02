@@ -30,7 +30,7 @@ export default function NewPlaylistScreen({ v }) {
                 </>}
               </span>
               {v.noSongs && (
-                <span style={{ position: 'absolute', left: 0, top: 0, width: '240px', height: '240px', boxSizing: 'border-box', border: '1.5px dashed #3A3A3C', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#636366' }}>
+                <span style={{ position: 'absolute', left: 0, top: 0, width: '240px', height: '240px', boxSizing: 'border-box', border: '1px solid #3A3A3C', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#636366' }}>
                   <svg className="ic" width="28" height="28" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>
                 </span>
               )}
@@ -57,7 +57,7 @@ export default function NewPlaylistScreen({ v }) {
           <div id="np-font-label" style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>TITLE FONT</div>
           <div role="group" aria-labelledby="np-font-label" style={{ marginTop: '8px', display: 'grid', gridTemplateColumns: 'repeat(3,minmax(0,1fr))', gap: '6px' }}>
             {v.fontChips.map((fc, i) => (
-              <button key={i} className="btn press" onClick={fc.pick} aria-pressed={fc.pressed} style={{ height: '46px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 12px', background: fc.bg, color: fc.color, boxShadow: fc.ring }}>
+              <button key={i} className="btn press" onClick={fc.pick} aria-pressed={fc.pressed} style={{ height: '46px', borderRadius: '7px', display: 'flex', alignItems: 'center', gap: '10px', padding: '0 12px', background: fc.bg, color: fc.color, boxShadow: fc.ring }}>
                 <span aria-hidden="true" style={{ fontFamily: fc.css, fontWeight: fc.weight, fontSize: '20px', lineHeight: 1 }}>Aa</span>
                 <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.04em' }}>{fc.name}</span>
               </button>
@@ -69,8 +69,8 @@ export default function NewPlaylistScreen({ v }) {
         <div className="a-up" style={{ marginTop: '20px', display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '24px', animationDelay: '.16s' }}>
           <div>
             <div id="np-size-label" style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>TITLE SIZE</div>
-            <div role="group" aria-labelledby="np-size-label" style={{ position: 'relative', marginTop: '8px', height: '44px', borderRadius: '11px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', padding: '3px', boxSizing: 'border-box', display: 'flex' }}>
-              <span aria-hidden="true" style={{ position: 'absolute', left: '3px', top: '3px', width: 'calc((100% - 6px) / 3)', height: '38px', borderRadius: '8px', background: '#3A3A3C', boxShadow: '0 1px 2px rgba(0,0,0,.5)', transform: `translateX(${v.sizeX})`, transition: 'transform .45s cubic-bezier(.34,1.4,.5,1)' }} />
+            <div role="group" aria-labelledby="np-size-label" style={{ position: 'relative', marginTop: '8px', height: '44px', borderRadius: '8px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', padding: '3px', boxSizing: 'border-box', display: 'flex' }}>
+              <span aria-hidden="true" style={{ position: 'absolute', left: '3px', top: '3px', width: 'calc((100% - 6px) / 3)', height: '38px', borderRadius: '6px', background: '#3A3A3C', boxShadow: '0 1px 2px rgba(0,0,0,.5)', transform: `translateX(${v.sizeX})`, transition: 'transform .45s cubic-bezier(.34,1.4,.5,1)' }} />
               {v.sizeOpts.map((so, i) => (
                 <button key={i} className="btn" onClick={so.pick} aria-pressed={so.pressed} aria-label={so.aria} style={{ position: 'relative', flex: 1, height: '38px', textAlign: 'center', fontSize: '13px', fontWeight: so.weight, color: '#F2F2F2' }}>{so.label}</button>
               ))}
@@ -95,7 +95,7 @@ export default function NewPlaylistScreen({ v }) {
         </label>
         <label className="a-up" style={{ marginTop: '18px', display: 'block', animationDelay: '.05s' }}>
           <span style={{ display: 'block', fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>DESCRIPTION</span>
-          <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '64px', boxSizing: 'border-box', border: 0, borderRadius: '10px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none', transition: 'box-shadow .3s' }} />
+          <textarea className="field field-box" rows="2" value={v.draftDesc} onChange={v.onDesc} placeholder="What is this playlist about?" style={{ marginTop: '8px', width: '100%', height: '64px', boxSizing: 'border-box', border: 0, borderRadius: '7px', background: '#1C1C1E', padding: '12px 14px', fontFamily: 'inherit', fontSize: '15px', lineHeight: '1.4', color: '#F2F2F2', resize: 'none', transition: 'box-shadow .3s' }} />
         </label>
         <div className="a-up" style={{ marginTop: '22px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', animationDelay: '.1s' }}>
           <span style={{ fontSize: '11px', fontWeight: 500, letterSpacing: '.09em', color: '#8E8E93' }}>SONGS</span>
@@ -104,20 +104,20 @@ export default function NewPlaylistScreen({ v }) {
 
         {/* Search */}
         <div className="a-up" style={{ position: 'relative', marginTop: '10px', zIndex: 5, animationDelay: '.14s' }}>
-          <div style={{ height: '46px', borderRadius: '10px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', padding: '0 5px 0 0' }}>
+          <div style={{ height: '46px', borderRadius: '7px', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.05)', display: 'flex', alignItems: 'center', padding: '0 5px 0 0' }}>
             <label style={{ flex: 1, minWidth: 0, height: '46px', display: 'flex', alignItems: 'center', gap: '10px', paddingLeft: '14px', color: '#8E8E93' }}>
               <svg className="ic" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
               <span className="sr">Search songs</span>
-              <input className="field" type="text" value={v.query} onChange={v.onQuery} placeholder="Search Spotify for songs or artists" autoComplete="off" style={{ flex: 1, minWidth: 0, height: '44px', border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: '15px', color: '#F2F2F2' }} />
+              <input className="field" type="text" value={v.query} onChange={v.onQuery} placeholder={v.searchPlaceholder} autoComplete="off" style={{ flex: 1, minWidth: 0, height: '44px', border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: '15px', color: '#F2F2F2' }} />
             </label>
             {v.hasQuery && (
               <button className="btn press a-pop" onClick={v.clearQuery} aria-label="Clear search" style={{ width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8E8E93' }}><svg className="ic" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style={{ strokeWidth: 2.2 }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
             )}
           </div>
           {v.hasQuery && (
-            <div className="a-popover scroll-y" style={{ position: 'absolute', left: 0, right: 0, top: '52px', maxHeight: '330px', overflowY: 'auto', boxSizing: 'border-box', padding: '6px', borderRadius: '14px', background: '#1C1C1E', boxShadow: '0 24px 50px -10px rgba(0,0,0,.85), 0 0 0 1px #2C2C2E' }}>
+            <div className="a-popover scroll-y" style={{ position: 'absolute', left: 0, right: 0, top: '52px', maxHeight: '330px', overflowY: 'auto', boxSizing: 'border-box', padding: '6px', borderRadius: '10px', background: '#1C1C1E', boxShadow: '0 24px 50px -10px rgba(0,0,0,.85), 0 0 0 1px #2C2C2E' }}>
               {v.results.map((res) => (
-                <button key={res.id} className="btn hov" onClick={res.add} aria-label={res.aria} style={{ width: '100%', height: '52px', display: 'flex', alignItems: 'center', gap: '12px', padding: '0 10px', boxSizing: 'border-box', borderRadius: '8px' }}>
+                <button key={res.id} className="btn hov" onClick={res.add} aria-label={res.aria} style={{ width: '100%', height: '52px', display: 'flex', alignItems: 'center', gap: '12px', padding: '0 10px', boxSizing: 'border-box', borderRadius: '6px' }}>
                   <span aria-hidden="true" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '2px', overflow: 'hidden', flexShrink: 0, ...coverBg(res.song) }}>
                     {!(res.song && res.song.cover) && <span className="grain" style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' }} />}
                   </span>
@@ -142,11 +142,11 @@ export default function NewPlaylistScreen({ v }) {
         {/* Draft list */}
         <div className="scroll-y" style={{ position: 'relative', flex: 1, minHeight: 0, marginTop: '12px', overflowY: 'auto', padding: '2px 2px 8px' }}>
           {v.noSongs && (
-            <div className="a-fade" style={{ height: '100%', minHeight: '180px', boxSizing: 'border-box', border: '1.5px dashed #2C2C2E', borderRadius: '14px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', color: '#8E8E93', textAlign: 'center' }}>Search to add songs. The first one sets the front cover.</div>
+            <div className="a-fade" style={{ height: '100%', minHeight: '180px', boxSizing: 'border-box', border: '1px solid #2C2C2E', borderRadius: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', color: '#8E8E93', textAlign: 'center' }}>Search to add songs. The first one sets the front cover.</div>
           )}
           <ol style={{ listStyle: 'none', margin: 0, padding: 0, position: 'relative' }}>
             {v.draftRows.map((r) => (
-              <li key={r.id} className="a-rowin" style={{ position: 'relative', height: '56px', marginBottom: '6px', boxSizing: 'border-box', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '8px', padding: '0 4px', background: r.bg, boxShadow: r.shadow, transform: r.transform, transition: r.transition, zIndex: r.z }}>
+              <li key={r.id} className="a-rowin" style={{ position: 'relative', height: '56px', marginBottom: '6px', boxSizing: 'border-box', borderRadius: '7px', display: 'flex', alignItems: 'center', gap: '8px', padding: '0 4px', background: r.bg, boxShadow: r.shadow, transform: r.transform, transition: r.transition, zIndex: r.z }}>
                 <button className="btn" onPointerDown={r.startDrag} aria-label={r.dragAria} style={{ width: '36px', height: '44px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#636366', cursor: 'grab', touchAction: 'none' }}>
                   <svg className="icf" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
                 </button>
@@ -176,8 +176,8 @@ export default function NewPlaylistScreen({ v }) {
           <span style={{ fontSize: '11px', color: '#636366' }}>required for deleting the playlist</span>
         </div>
         <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px' }}>
-          <button className="btn press" onClick={v.resetDraft} style={{ height: '48px', padding: '0 22px', borderRadius: '24px', fontSize: '14px', fontWeight: 500, color: '#F2F2F2', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)' }}>Reset</button>
-          <button className={`btn ${v.saveCls}`} onClick={v.save} disabled={v.saveDisabled} style={{ height: '48px', padding: '0 24px', borderRadius: '24px', fontSize: '15px', fontWeight: 600, background: v.saveBg, color: v.saveInk, boxShadow: v.saveShadow, transition: 'background .4s, color .4s, box-shadow .4s' }}>Add to Archives</button>
+          <button className="btn press" onClick={v.resetDraft} style={{ height: '48px', padding: '0 22px', borderRadius: '16px', fontSize: '14px', fontWeight: 500, color: '#F2F2F2', background: '#1C1C1E', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.06)' }}>Reset</button>
+          <button className={`btn ${v.saveCls}`} onClick={v.save} disabled={v.saveDisabled} style={{ height: '48px', padding: '0 24px', borderRadius: '16px', fontSize: '15px', fontWeight: 600, background: v.saveBg, color: v.saveInk, boxShadow: v.saveShadow, transition: 'background .4s, color .4s, box-shadow .4s' }}>Add to Archives</button>
         </div>
       </div>
     </section>
