@@ -523,7 +523,16 @@ export default class App extends Component {
         this.pos = this.spBase;
       }
     } else if (this.mode === 'itunes' && this.audio) {
-      this.pos = this.audio.currentTime || 0;
+      const ac = this.audio.currentTime || 0;
+      // Just after a manual seek the <audio> element keeps reporting the old
+      // position until the seek completes; trust our target until it catches up
+      // so the ring/bar don't snap backward.
+      if (this._seekUntil && performance.now() < this._seekUntil && Math.abs(ac - this.pos) > 0.4) {
+        /* keep this.pos (the seeked target) */
+      } else {
+        this.pos = ac;
+        this._seekUntil = 0;
+      }
     }
 
     const frac = dur ? Math.min(1, this.pos / dur) : 0;
@@ -846,8 +855,19 @@ export default class App extends Component {
         const dur = this.effDur(); if (!dur) return;
         this.pos = (Number(e.target.value) / 1000) * dur;
         this.spBase = this.pos; this.spBaseT = performance.now() / 1000;
-        if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) seekTo(this.pos * 1000);
-        else if (this.mode === 'itunes' && this.audio) { try { this.audio.currentTime = this.pos; } catch (e2) { /* noop */ } }
+        this._seekUntil = performance.now() + 700;
+        if (this.mode === 'spotify' && this.usingSpotify(this.currentTrack())) {
+          seekTo(this.pos * 1000);
+          // Don't let the 1s device poll yank the position back while the seek lands.
+          this._playGuardUntil = performance.now() + 1200;
+        } else if (this.mode === 'itunes' && this.audio) {
+          try { this.audio.currentTime = this.pos; } catch (e2) { /* noop */ }
+        }
+        // Paint the ring/bar/knob now so they track the finger with no frame lag.
+        const frac = Math.min(1, this.pos / dur);
+        if (this.ringEl) this.ringEl.style.strokeDashoffset = (RING_C * (1 - frac)).toFixed(1);
+        if (this.knobEl) this.knobEl.style.transform = 'rotate(' + (frac * 360).toFixed(2) + 'deg)';
+        if (this.barEl) this.barEl.style.transform = 'scaleX(' + frac.toFixed(4) + ')';
         this.setState({ sec: Math.floor(this.pos) });
       },
       seekStart: () => { this.seeking = true; },
@@ -945,7 +965,7 @@ export default class App extends Component {
         hex: c.hex, ink: c.ink, edge: c.edge,
         title: p.title, fontCss: f.css, fontW: f.weight, fs: spineFs(p, 1), track: f.track, tcase: f.upper ? 'uppercase' : 'none',
         firstSong, coverArtist: firstSong ? firstSong.ar : '', coverInk: coverInk(firstSong ? firstSong.art : null),
-        vinylX: isSel ? 112 : 0, vinylR: isSel ? 140 : 0, vinylDelay: isSel ? '.5s' : '0s',
+        vinylX: isSel ? 168 : 0, vinylR: isSel ? 140 : 0, vinylDelay: isSel ? '.5s' : '0s',
         aria: (isSel ? 'Open ' : 'Select ') + p.title,
         openAria: 'Open ' + p.title,
         tap: () => this.tapShelf(i)

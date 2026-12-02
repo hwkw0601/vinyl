@@ -3,11 +3,11 @@
 // devices. Config comes from Vite env vars (set in a local .env for builds here,
 // or as Netlify environment variables). When no config is present the app simply
 // runs without sync (built-in playlists only).
-import { initializeApp } from 'firebase/app';
-import {
-  getFirestore, collection, doc, addDoc, setDoc, deleteDoc,
-  onSnapshot, query, orderBy, serverTimestamp
-} from 'firebase/firestore';
+//
+// Firebase is a large dependency, so it is loaded *lazily* via dynamic import():
+// the app shell and first screen render immediately from the built-in seeds, and
+// the Firestore SDK (its own chunk) is fetched in the background, then the live
+// subscription takes over. This keeps the initial payload small on mobile.
 
 // Firebase web config is public by design (security is enforced by Firestore
 // rules, not by hiding these values), so it is safe to commit. Env vars override.
@@ -20,47 +20,79 @@ const cfg = {
   appId: import.meta.env.VITE_FB_APP_ID || '1:313200312896:web:3fac0c2c930dae78d3d5a5'
 };
 
-let db = null;
 export function cloudEnabled() { return !!(cfg.apiKey && cfg.projectId); }
 
-if (cloudEnabled()) {
-  try {
-    const app = initializeApp(cfg);
-    db = getFirestore(app);
-  } catch (e) {
-    db = null;
-  }
+// Lazily load Firebase and open the Firestore handle, once. Resolves to an
+// object with { db, fs } where fs holds the Firestore functions we use, or to
+// null if cloud is disabled or the SDK fails to load.
+let _ready = null;
+function ensureDb() {
+  if (_ready) return _ready;
+  if (!cloudEnabled()) { _ready = Promise.resolve(null); return _ready; }
+  _ready = Promise.all([
+    import('firebase/app'),
+    import('firebase/firestore')
+  ]).then(([appMod, fs]) => {
+    try {
+      const app = appMod.initializeApp(cfg);
+      const db = fs.getFirestore(app);
+      return { db, fs };
+    } catch (e) {
+      return null;
+    }
+  }).catch(() => null);
+  return _ready;
 }
 
-// Live subscription to the shared playlists, in display order. Returns an unsubscribe fn.
+// Warm the SDK in the background without blocking first paint. Call after mount.
+export function preloadCloud() { ensureDb(); }
+
+// Live subscription to the shared playlists, in display order. Returns an
+// unsubscribe fn synchronously; the real listener attaches once Firebase loads.
 export function subscribePlaylists(onData, onError) {
-  if (!db) return () => {};
-  const q = query(collection(db, 'playlists'), orderBy('order', 'asc'));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const out = [];
-      snap.forEach((d) => out.push(Object.assign({ _docId: d.id }, d.data())));
-      onData(out);
-    },
-    (err) => { if (onError) onError(err); }
-  );
+  let cancelled = false;
+  let realUnsub = null;
+  ensureDb().then((h) => {
+    if (!h || cancelled) return;
+    const { db, fs } = h;
+    const q = fs.query(fs.collection(db, 'playlists'), fs.orderBy('order', 'asc'));
+    realUnsub = fs.onSnapshot(
+      q,
+      (snap) => {
+        const out = [];
+        snap.forEach((d) => out.push(Object.assign({ _docId: d.id }, d.data())));
+        onData(out);
+      },
+      (err) => { if (onError) onError(err); }
+    );
+    if (cancelled && realUnsub) realUnsub();
+  }).catch((err) => { if (onError) onError(err); });
+  return () => { cancelled = true; if (realUnsub) realUnsub(); };
 }
 
 // Add a user playlist to the shared library (songs are embedded so any device can play it).
 export function addPlaylist(playlist) {
-  if (!db) return Promise.reject(new Error('cloud disabled'));
-  return addDoc(collection(db, 'playlists'), Object.assign({}, playlist, { createdAt: serverTimestamp() }));
+  return ensureDb().then((h) => {
+    if (!h) throw new Error('cloud disabled');
+    const { db, fs } = h;
+    return fs.addDoc(fs.collection(db, 'playlists'), Object.assign({}, playlist, { createdAt: fs.serverTimestamp() }));
+  });
 }
 
 // Write a playlist at a fixed id (used to seed the built-in defaults once).
 export function setPlaylist(id, playlist) {
-  if (!db) return Promise.reject(new Error('cloud disabled'));
-  return setDoc(doc(db, 'playlists', id), Object.assign({}, playlist, { createdAt: serverTimestamp() }));
+  return ensureDb().then((h) => {
+    if (!h) throw new Error('cloud disabled');
+    const { db, fs } = h;
+    return fs.setDoc(fs.doc(db, 'playlists', id), Object.assign({}, playlist, { createdAt: fs.serverTimestamp() }));
+  });
 }
 
 // Permanently remove a playlist from the shared library (syncs to all devices).
 export function deletePlaylist(id) {
-  if (!db) return Promise.reject(new Error('cloud disabled'));
-  return deleteDoc(doc(db, 'playlists', id));
+  return ensureDb().then((h) => {
+    if (!h) throw new Error('cloud disabled');
+    const { db, fs } = h;
+    return fs.deleteDoc(fs.doc(db, 'playlists', id));
+  });
 }
