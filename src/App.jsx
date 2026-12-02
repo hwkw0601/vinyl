@@ -1288,7 +1288,7 @@ export default class App extends Component {
   }
   render() {
     const v = this.computed();
-    const dbg = /[?&]debug/.test(window.location.search) ? this.debugBadge() : null;
+    const dbg = this.debugBadge(); // TEMP: always visible while diagnosing Spotify
     if (this.state.isMobile) {
       return (<>
         <MobileShell v={v} />
