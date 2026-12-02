@@ -212,11 +212,11 @@ export default class App extends Component {
   // most once per session so it can't loop; if it's already been tried, we just
   // keep the 30s-preview fallback.
   reauthSpotify() {
-    let tried = false;
-    try { tried = sessionStorage.getItem('vinyl:sp-reauth') === '1'; } catch (e) { /* noop */ }
-    if (tried) { this.setState({ needsReconnect: true }); return; }
-    try { sessionStorage.setItem('vinyl:sp-reauth', '1'); } catch (e) { /* noop */ }
-    spLogin();
+    // Do NOT auto-redirect to Spotify here: if the redirect URI isn't configured
+    // yet, an auto-redirect traps the user on Spotify's error page and the site
+    // never loads. Just flag it and keep the app usable (previews); the user can
+    // reconnect manually from the Spotify button once things are set up.
+    this.setState({ needsReconnect: true });
   }
   // Fallback device discovery (e.g. controlling the Spotify app). The in-browser
   // SDK device is preferred when present.
