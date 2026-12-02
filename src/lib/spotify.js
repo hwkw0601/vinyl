@@ -48,11 +48,15 @@ function readTokens() { try { return JSON.parse(localStorage.getItem(TOKEN_KEY))
 function writeTokens(data, keepRefresh) {
   const prev = readTokens();
   const refresh = data.refresh_token || (keepRefresh && prev && prev.refresh) || (prev && prev.refresh) || null;
-  const t = { access: data.access_token, refresh, expiresAt: Date.now() + (data.expires_in || 3600) * 1000 - 30000 };
+  const scope = data.scope != null ? data.scope : (prev && prev.scope) || '';
+  const t = { access: data.access_token, refresh, scope, expiresAt: Date.now() + (data.expires_in || 3600) * 1000 - 30000 };
   try { localStorage.setItem(TOKEN_KEY, JSON.stringify(t)); } catch (e) { /* noop */ }
   return t;
 }
 export function isAuthed() { const t = readTokens(); return !!(t && t.access); }
+export function grantedScopes() { const t = readTokens(); return (t && t.scope) || ''; }
+// Whether the saved login can drive the Web Playback SDK (needs the streaming scope).
+export function hasStreaming() { return /(^|\s)streaming(\s|$)/.test(grantedScopes()); }
 export function logout() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* noop */ } }
 
 // ---------- auth flow ----------
@@ -63,7 +67,11 @@ export async function login() {
   const challenge = await sha256base64url(verifier);
   const params = new URLSearchParams({
     client_id: CLIENT_ID, response_type: 'code', redirect_uri: redirectUri(),
-    code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES
+    code_challenge_method: 'S256', code_challenge: challenge, scope: SCOPES,
+    // Force the consent screen so the 'streaming' scope is actually (re)granted —
+    // otherwise Spotify may silently reissue a token with a previously-approved
+    // scope set that lacks streaming, and full playback never works.
+    show_dialog: 'true'
   });
   window.location.href = 'https://accounts.spotify.com/authorize?' + params.toString();
 }

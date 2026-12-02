@@ -10,7 +10,7 @@ import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, getPlayback, playUris, resumePlayback, pausePlayback, seekTo,
   setVolumePercent, enrichSong as spEnrich, searchTracks as spSearch,
-  initWebPlayback, transferTo
+  initWebPlayback, transferTo, hasStreaming
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
@@ -177,6 +177,9 @@ export default class App extends Component {
   setSdk(s) { this._sdk = s; try { console.log('[vinyl] sdk:', s); } catch (e) { /* noop */ } this.bump(); }
   initSpotifyPlayer() {
     if (this.spPlayer || this._sdkInit || !spotifyConfigured()) return;
+    // The SDK needs the 'streaming' scope. If the saved token doesn't have it,
+    // don't even try (it would just error) — prompt a consent-forced reconnect.
+    if (!hasStreaming()) { this.setSdk('no streaming scope → reconnect'); this.setState({ needsReconnect: true }); return; }
     this._sdkInit = true; // suppress the "no device" nag while the player loads
     this.setSdk('loading');
     initWebPlayback({
@@ -1274,6 +1277,7 @@ export default class App extends Component {
       'dev=' + (this.sdkDeviceId ? 'sdk' : (this.deviceId ? 'ext' : 'none')),
       'mode=' + (this.mode || '-'),
       'uri=' + (cur && cur.uri ? 'Y' : 'N'),
+      'streaming=' + (hasStreaming() ? 'Y' : 'N'),
       'sdk=' + (this._sdk || '-')
     ].join('  ');
     return (
