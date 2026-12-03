@@ -99,7 +99,7 @@ export default class App extends Component {
     this.reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     // Escape hatch: ?resetsp clears the Spotify rate-limit backoff + resolved-track
     // cache, for a clean retry.
-    try { if (/[?&]resetsp/.test(window.location.search)) { clearCooldown(); localStorage.removeItem('vinyl-archive:sp-cache:v1'); } } catch (e) { /* noop */ }
+    try { if (/[?&]resetsp/.test(window.location.search)) { clearCooldown(); localStorage.removeItem('vinyl-archive:sp-cache:v2'); } } catch (e) { /* noop */ }
 
     this.fit();
     window.addEventListener('resize', this.fit);

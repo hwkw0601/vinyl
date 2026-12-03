@@ -9,7 +9,7 @@
 // Spotify Client ID. A Client ID is public (it is sent in the authorize URL), so
 // it is safe to commit. Hardcoded as the single source of truth so a stale build
 // env var (e.g. an old VITE_SPOTIFY_CLIENT_ID on the host) can't override it.
-const CLIENT_ID = '9d337e8fced94096a3303ded9d4827cb';
+const CLIENT_ID = 'c2d390d755af4a82be5f5859ff7f7b27';
 // Scopes. `streaming` is required for the Web Playback SDK (the in-browser
 // player). The rest allow reading/controlling playback state. NOTE: adding a
 // scope means an existing login must reconnect to grant it.
@@ -24,7 +24,7 @@ const SCOPES = [
 // Storage key is versioned: bumping it invalidates tokens saved under a previous
 // Client ID / scope set, so everyone gets a clean reconnect (new app + the new
 // 'streaming' scope) instead of silently falling back to 30s previews.
-const TOKEN_KEY = 'vinyl-archive:sp-tokens:v2';
+const TOKEN_KEY = 'vinyl-archive:sp-tokens:v3';
 const VERIFIER_KEY = 'vinyl-archive:sp-verifier';
 
 export function spotifyConfigured() { return !!CLIENT_ID; }
@@ -126,8 +126,8 @@ export function lastEnrichInfo() { return lastEnrich; }
 // Global, PERSISTED rate-limit gate. When Spotify returns 429 we stop making ANY
 // requests until its Retry-After passes — and remember that across reloads, so a
 // page refresh can't re-trigger the penalty (that was keeping 429 alive forever).
-const COOLDOWN_KEY = 'vinyl-archive:sp-cooldown';
-const BACKOFF_KEY = 'vinyl-archive:sp-backoff';
+const COOLDOWN_KEY = 'vinyl-archive:sp-cooldown:v2';
+const BACKOFF_KEY = 'vinyl-archive:sp-backoff:v2';
 let cooldownUntil = 0, backoffLevel = 0;
 try { cooldownUntil = parseInt(localStorage.getItem(COOLDOWN_KEY) || '0', 10) || 0; } catch (e) { cooldownUntil = 0; }
 try { backoffLevel = parseInt(localStorage.getItem(BACKOFF_KEY) || '0', 10) || 0; } catch (e) { backoffLevel = 0; }
@@ -228,7 +228,7 @@ function pickBest(items, title, artist) {
 // Persistent cache of resolved tracks (id -> {uri,cover,album,d}), so a page
 // refresh reuses earlier results instead of re-hitting the Spotify API — which is
 // what was keeping the rate limit (429) alive across reloads.
-const CACHE_KEY = 'vinyl-archive:sp-cache:v1';
+const CACHE_KEY = 'vinyl-archive:sp-cache:v2';
 let spCache = {};
 try { spCache = JSON.parse(localStorage.getItem(CACHE_KEY)) || {}; } catch (e) { spCache = {}; }
 let saveT = null;
