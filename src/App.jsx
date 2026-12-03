@@ -9,7 +9,7 @@ import {
 import {
   spotifyConfigured, isAuthed, login as spLogin, logout as spLogout, handleRedirect,
   getDevices, playUris, enrichSong as spEnrich, searchTracks as spSearch,
-  initWebPlayback, transferTo, hasStreaming, lastEnrichInfo, rateCooldownMs
+  initWebPlayback, transferTo, hasStreaming, lastEnrichInfo, rateCooldownMs, clearCooldown
 } from './lib/spotify.js';
 import { enrichSong as itEnrich, searchTracks as itSearch } from './lib/itunes.js';
 import { loadState, saveState } from './lib/store.js';
@@ -97,6 +97,9 @@ export default class App extends Component {
 
   componentDidMount() {
     this.reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // Escape hatch: ?resetsp clears the Spotify rate-limit backoff + resolved-track
+    // cache, for a clean retry.
+    try { if (/[?&]resetsp/.test(window.location.search)) { clearCooldown(); localStorage.removeItem('vinyl-archive:sp-cache:v1'); } } catch (e) { /* noop */ }
 
     this.fit();
     window.addEventListener('resize', this.fit);
