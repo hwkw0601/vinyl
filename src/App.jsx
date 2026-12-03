@@ -1265,7 +1265,16 @@ export default class App extends Component {
   }
   render() {
     const v = this.computed();
-    const dbg = this.debugBadge(); // TEMP: always visible while diagnosing Spotify
+    // Debug badge shows ONLY in debug mode: enable by visiting with ?debug (it
+    // persists across the OAuth redirect), disable with ?debug=off. Normal visitors
+    // never see it.
+    let debugOn = false;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.has('debug')) { debugOn = sp.get('debug') !== 'off'; if (debugOn) localStorage.setItem('vinyl:debug', '1'); else localStorage.removeItem('vinyl:debug'); }
+      else { debugOn = localStorage.getItem('vinyl:debug') === '1'; }
+    } catch (e) { debugOn = false; }
+    const dbg = debugOn ? this.debugBadge() : null;
     if (this.state.isMobile) {
       return (<>
         <MobileShell v={v} />

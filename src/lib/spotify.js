@@ -127,15 +127,26 @@ export function lastEnrichInfo() { return lastEnrich; }
 // requests until its Retry-After passes — and remember that across reloads, so a
 // page refresh can't re-trigger the penalty (that was keeping 429 alive forever).
 const COOLDOWN_KEY = 'vinyl-archive:sp-cooldown';
-let cooldownUntil = 0;
+const BACKOFF_KEY = 'vinyl-archive:sp-backoff';
+let cooldownUntil = 0, backoffLevel = 0;
 try { cooldownUntil = parseInt(localStorage.getItem(COOLDOWN_KEY) || '0', 10) || 0; } catch (e) { cooldownUntil = 0; }
+try { backoffLevel = parseInt(localStorage.getItem(BACKOFF_KEY) || '0', 10) || 0; } catch (e) { backoffLevel = 0; }
 export function rateCooldownMs() { return Math.max(0, cooldownUntil - Date.now()); }
-export function clearCooldown() { cooldownUntil = 0; try { localStorage.removeItem(COOLDOWN_KEY); } catch (e) { /* noop */ } }
-function setCooldown(sec) {
-  // Respect Retry-After, but cap so a huge value can't lock the user out for hours;
-  // we'll make one gentle attempt after the cap and re-cool if still limited.
-  cooldownUntil = Date.now() + Math.min(Math.max(sec, 5), 300) * 1000;
-  try { localStorage.setItem(COOLDOWN_KEY, String(cooldownUntil)); } catch (e) { /* noop */ }
+export function clearCooldown() { cooldownUntil = 0; backoffLevel = 0; try { localStorage.removeItem(COOLDOWN_KEY); localStorage.removeItem(BACKOFF_KEY); } catch (e) { /* noop */ } }
+function setCooldown(retryAfterSec) {
+  // Exponential backoff so repeated 429s quickly stop poking the API for long enough
+  // that Spotify's rolling limit actually clears: ~30s, 60s, 120s, 240s, 480s, 600s
+  // (cap). Honor a larger Retry-After if given. Persisted so reloads don't reset it.
+  backoffLevel = Math.min(backoffLevel + 1, 6);
+  const base = 30 * Math.pow(2, backoffLevel - 1);
+  const sec = Math.min(Math.max(retryAfterSec || 0, base), 600);
+  cooldownUntil = Date.now() + sec * 1000;
+  try { localStorage.setItem(COOLDOWN_KEY, String(cooldownUntil)); localStorage.setItem(BACKOFF_KEY, String(backoffLevel)); } catch (e) { /* noop */ }
+}
+function onApiSuccess() {
+  if (!backoffLevel && !cooldownUntil) return;
+  backoffLevel = 0; cooldownUntil = 0;
+  try { localStorage.removeItem(COOLDOWN_KEY); localStorage.removeItem(BACKOFF_KEY); } catch (e) { /* noop */ }
 }
 
 async function apiGet(path) {
@@ -157,6 +168,7 @@ async function apiGet(path) {
     return null;
   }
   if (!res.ok) { lastEnrich = 'http' + res.status; try { console.log('[vinyl] apiGet', res.status, path); } catch (e) { /* */ } return null; }
+  onApiSuccess(); // a good response clears the backoff
   return res.json();
 }
 
